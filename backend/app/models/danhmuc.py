@@ -5,9 +5,9 @@ models/danhmuc.py — Nhóm 2: Danh mục dùng chung (1 bảng đa dụng)
 from __future__ import annotations
 
 import enum
-from typing import TYPE_CHECKING
+from typing import Optional, TYPE_CHECKING
 
-from sqlalchemy import Enum, Integer, String, UniqueConstraint
+from sqlalchemy import Enum, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
@@ -41,8 +41,8 @@ class DanhMucChung(Base):
     """
     __tablename__ = "DanhMucChung"
     __table_args__ = (
-        # Không cho trùng tên trong cùng một loại (VD: hai môn "Toán").
-        UniqueConstraint("LoaiDanhMuc", "TenDanhMuc", name="uq_danhmuc_loai_ten"),
+        # Không cho trùng tên trong cùng một loại và cùng phạm vi (hệ thống hoặc cá nhân).
+        UniqueConstraint("LoaiDanhMuc", "TenDanhMuc", "MaNguoiDung", name="uq_danhmuc_loai_ten_user"),
     )
 
     MaDanhMuc: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -52,6 +52,11 @@ class DanhMucChung(Base):
     )
     TenDanhMuc: Mapped[str] = mapped_column(
         String(100), comment="VD: 'Toán', 'Khối 10', '2024-2025'"
+    )
+    MaNguoiDung: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("NguoiDung.MaNguoiDung", ondelete="CASCADE"),
+        nullable=True,
+        comment="NULL = danh mục mặc định hệ thống; có ID = danh mục cá nhân của giáo viên",
     )
 
     # Relationships (mỗi quan hệ chỉ có nghĩa với một loại danh mục)

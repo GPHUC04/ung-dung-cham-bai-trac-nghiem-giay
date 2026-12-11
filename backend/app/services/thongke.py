@@ -33,7 +33,11 @@ def tinh_thong_ke_lop(
         db.query(KetQua)
         .join(PhieuTraLoi, KetQua.MaPhieu == PhieuTraLoi.MaPhieu)
         .filter(PhieuTraLoi.MaDeThi == ma_de_thi)
-        .filter(PhieuTraLoi.TrangThai.in_([TrangThaiPhieuEnum.DA_CHAM_XONG, TrangThaiPhieuEnum.DA_LUU]))
+        .filter(PhieuTraLoi.TrangThai.in_([
+            TrangThaiPhieuEnum.DA_CHAM_XONG,
+            TrangThaiPhieuEnum.DA_CHINH_SUA,
+            TrangThaiPhieuEnum.DA_LUU,
+        ]))
     )
     if ma_lop:
         query = query.filter(PhieuTraLoi.MaLop == ma_lop)

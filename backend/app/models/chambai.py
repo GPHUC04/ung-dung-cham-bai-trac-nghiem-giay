@@ -183,6 +183,14 @@ class PhieuTraLoi(Base):
     def SoHieuMaDe(self) -> str | None:
         return self.ma_de.SoHieuMaDe if self.ma_de else None
 
+    @property
+    def TenDeThi(self) -> str | None:
+        return self.de_thi.TenDeThi if self.de_thi else None
+
+    @property
+    def TenLop(self) -> str | None:
+        return self.lop.TenLop if self.lop else None
+
     def __repr__(self) -> str:
         return f"<PhieuTraLoi #{self.MaPhieu} [{self.TrangThai}]>"
 

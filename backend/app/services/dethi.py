@@ -37,11 +37,25 @@ def tao_danh_sach_ma_de(
     if not cau_hoi_list:
         raise HTTPException(status_code=400, detail="Đề thi chưa có câu hỏi nào để tráo.")
 
+    existing_codes = {
+        m.SoHieuMaDe
+        for m in db.query(MaDe.SoHieuMaDe).filter(MaDe.MaDeThi == de_thi.MaDeThi).all()
+    }
     generated_ma_de_list = []
+    suffix_counter = 1
 
     for i in range(payload.so_luong_ma_de):
-        # Số hiệu mã đề: VD '101', '102', '103'
-        so_hieu = f"{payload.tien_to_ma_de}{i + 1:01d}" if payload.tien_to_ma_de else f"{101 + i}"
+        # Tìm số hiệu mã đề chưa bị trùng (VD: '101', '102', '103', ...)
+        while True:
+            so_hieu = (
+                f"{payload.tien_to_ma_de}{suffix_counter}"
+                if payload.tien_to_ma_de
+                else f"{100 + suffix_counter}"
+            )
+            suffix_counter += 1
+            if so_hieu not in existing_codes:
+                existing_codes.add(so_hieu)
+                break
 
         # Copy danh sách câu hỏi để xáo
         shuffled_questions = list(cau_hoi_list)

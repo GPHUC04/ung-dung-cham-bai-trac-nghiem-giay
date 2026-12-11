@@ -1,0 +1,23 @@
+# OS & Editor
+.DS_Store
+*.bak
+.vscode/
+.idea/
+
+# Python / Backend
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.env
+
+# Node / Frontend
+node_modules/
+admin-web/dist/
+*.log
+
+# Personal / Temporary files
+LeNguyenGiaPhuc_Ungtuyen_IT.pdf
+/cham_bai.db
+

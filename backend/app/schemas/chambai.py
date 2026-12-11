@@ -33,12 +33,14 @@ class KetQuaResponse(BaseModel):
 class PhieuTraLoiResponse(BaseModel):
     MaPhieu: int
     MaDeThi: int
+    TenDeThi: Optional[str] = None
     MaHocSinh: Optional[int] = None
     TenHocSinh: Optional[str] = None
     SoBaoDanh: Optional[str] = None
     MaMaDe: Optional[int] = None
     SoHieuMaDe: Optional[str] = None
     MaLop: Optional[int] = None
+    TenLop: Optional[str] = None
     DuongDanAnhGoc: str
     ThoiGianQuet: datetime
     TrangThai: TrangThaiPhieuEnum
@@ -76,3 +78,21 @@ class CapNhatBaiLamRequest(BaseModel):
     MaHocSinh: Optional[int] = None
     MaMaDe: Optional[int] = None
     dap_an_dieu_chinh: Optional[List[CapNhatDapAnItem]] = []
+
+
+class BatchZipItemResult(BaseModel):
+    """Kết quả xử lý từng ảnh phiếu trong file nén ZIP."""
+    filename: str
+    status: str  # "success" | "warning" | "error"
+    error: Optional[str] = None
+    warnings: List[str] = []
+    phieu: Optional[PhieuTraLoiDetailResponse] = None
+
+
+class BatchZipResultResponse(BaseModel):
+    """Tổng kết chấm hàng loạt từ tệp ZIP."""
+    total: int
+    success_count: int
+    warning_count: int
+    error_count: int
+    results: List[BatchZipItemResult] = []

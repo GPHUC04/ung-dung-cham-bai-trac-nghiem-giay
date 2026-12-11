@@ -28,12 +28,12 @@ class LuaChonResponse(LuaChonCreate):
 
 # --- Attachments (TepDinhKem) ---
 class TepDinhKemCreate(BaseModel):
-    DuongDan: str
+    DuongDanTep: str
     LoaiTep: LoaiTepEnum = LoaiTepEnum.HINH_ANH
 
 
 class TepDinhKemResponse(TepDinhKemCreate):
-    MaTepDinhKem: int
+    MaTep: int
     MaCauHoiNH: int
 
     model_config = ConfigDict(from_attributes=True)
@@ -49,16 +49,20 @@ class TuKhoaResponse(BaseModel):
 
 # --- Main Question Schemas (CauHoiNganHang) ---
 class CauHoiCreate(BaseModel):
-    NoiDungCauHoi: str = Field(..., min_length=5, description="Toàn văn nội dung câu hỏi")
-    MaChuDe: int = Field(..., description="Mã chủ đề / bài học")
+    NoiDung: str = Field(..., min_length=5, description="Toàn văn nội dung câu hỏi")
+    MaChuDe: Optional[int] = Field(None, description="Mã chủ đề / bài học (tùy chọn)")
+    MaDanhMuc: Optional[int] = Field(None, description="Mã môn học nếu bỏ trống MaChuDe")
+    TenMonHoc: Optional[str] = Field(None, description="Hoặc nhập tên môn học trực tiếp")
+    TenChuDe: Optional[str] = Field(None, description="Tên chủ đề tùy chọn (mặc định 'Tổng hợp')")
     MucDoNhanThuc: MucDoNhanThucEnum = Field(MucDoNhanThucEnum.NHAN_BIET, description="Nhận biết, Thông hiểu, Vận dụng, Vận dụng cao")
     lua_chon: List[LuaChonCreate] = Field(..., min_length=2, description="Danh sách phương án lựa chọn")
     tu_khoa: Optional[List[str]] = Field(default=[], description="Danh sách tên từ khóa (tags)")
     tep_dinh_kem: Optional[List[TepDinhKemCreate]] = Field(default=[], description="Ảnh/tệp đính kèm")
+    gui_duyet_ngay: bool = Field(False, description="Nếu true, chuyển thẳng sang CHO_DUYET thay vì NHAP")
 
 
 class CauHoiUpdate(BaseModel):
-    NoiDungCauHoi: Optional[str] = None
+    NoiDung: Optional[str] = None
     MaChuDe: Optional[int] = None
     MucDoNhanThuc: Optional[MucDoNhanThucEnum] = None
     lua_chon: Optional[List[LuaChonCreate]] = None
@@ -73,16 +77,35 @@ class CauHoiDuyetRequest(BaseModel):
 
 class CauHoiResponse(BaseModel):
     MaCauHoiNH: int
-    NoiDungCauHoi: str
+    NoiDung: str
     MaChuDe: int
     MucDoNhanThuc: MucDoNhanThucEnum
     TrangThaiDuyet: TrangThaiDuyetEnum
-    MaNguoiDung: int
+    MaNguoiTao: int
     SoLanSuDung: int
     NgayTao: datetime
     NgayCapNhat: Optional[datetime] = None
 
     lua_chon: List[LuaChonResponse] = []
     tep_dinh_kem: List[TepDinhKemResponse] = []
+    tu_khoa: List[str] = []
+    ten_chu_de: Optional[str] = None
+    ma_mon_hoc: Optional[int] = None
 
     model_config = ConfigDict(from_attributes=True)
+
+
+# --- Batch Import (GV-13 từ file Word/Excel/TXT) ---
+class CauHoiImportItem(BaseModel):
+    NoiDung: str = Field(..., min_length=3)
+    lua_chon: List[str] = Field(..., min_length=2)
+    DapAnDungIndex: int = Field(..., ge=0)
+    MucDoNhanThuc: str = "NHAN_BIET"
+
+
+class CauHoiImportBatchRequest(BaseModel):
+    MaChuDe: Optional[int] = None
+    MaDanhMuc: Optional[int] = None
+    TenMonHoc: Optional[str] = None
+    TenChuDe: Optional[str] = None
+    questions: List[CauHoiImportItem] = Field(..., min_length=1)

@@ -22,6 +22,7 @@ class DanhMucChungUpdate(BaseModel):
 
 class DanhMucChungResponse(DanhMucChungBase):
     MaDanhMuc: int
+    MaNguoiDung: Optional[int] = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -44,6 +45,7 @@ class ChuDeUpdate(BaseModel):
 
 class ChuDeResponse(ChuDeBase):
     MaChuDe: int
+    MaNguoiDung: Optional[int] = None
     chu_de_con: List["ChuDeResponse"] = []
 
     model_config = ConfigDict(from_attributes=True)

@@ -17,15 +17,17 @@ from sqlalchemy import or_
 
 
 from app.core.database import get_db
-from app.api.v1.deps import get_current_user, require_giao_vien, require_quan_tri
-from app.models.nguoidung import NguoiDung, VaiTroEnum
+from app.api.v1.deps import get_current_user, require_giao_vien, require_quan_tri, check_question_quota
+from app.api.v1.danhmuc import resolve_chu_de
+from app.models.nguoidung import NguoiDung, VaiTroEnum, PhanCongDuyetMon, NhatKyHeThong
 from app.models.nganhang import (
     CauHoiNganHang, LuaChonCauHoi, TuKhoa, CauHoiNH_TuKhoa,
     TepDinhKemCauHoi, LichSuChinhSuaCauHoi,
     MucDoNhanThucEnum, TrangThaiDuyetEnum, ChuDe
 )
 from app.schemas.nganhang import (
-    CauHoiCreate, CauHoiUpdate, CauHoiResponse, CauHoiDuyetRequest
+    CauHoiCreate, CauHoiUpdate, CauHoiResponse, CauHoiDuyetRequest,
+    CauHoiImportBatchRequest
 )
 
 router = APIRouter(prefix="/nganhang", tags=["Ngân hàng câu hỏi"])
@@ -33,6 +35,7 @@ router = APIRouter(prefix="/nganhang", tags=["Ngân hàng câu hỏi"])
 
 @router.get("/cau-hoi", response_model=List[CauHoiResponse])
 def get_danh_sach_cau_hoi(
+    ma_mon_hoc: Optional[int] = Query(None, description="Lọc theo môn học"),
     ma_chu_de: Optional[int] = Query(None, description="Lọc theo chủ đề"),
     muc_do: Optional[MucDoNhanThucEnum] = Query(None, description="Nhận biết, Thông hiểu..."),
     trang_thai: Optional[TrangThaiDuyetEnum] = Query(None, description="Trạng thái duyệt"),
@@ -46,16 +49,14 @@ def get_danh_sach_cau_hoi(
     """Lấy danh sách câu hỏi trong ngân hàng với bộ lọc phong phú."""
     query = db.query(CauHoiNganHang)
 
+    if ma_mon_hoc:
+        query = query.join(ChuDe, CauHoiNganHang.MaChuDe == ChuDe.MaChuDe).filter(ChuDe.MaDanhMuc == ma_mon_hoc)
+
     if kho_chung_only:
         query = query.filter(CauHoiNganHang.TrangThaiDuyet == TrangThaiDuyetEnum.DA_DUYET)
     elif user.VaiTro != VaiTroEnum.QUAN_TRI:
-        # Giáo viên xem câu hỏi của chính mình HOẶC các câu đã duyệt trong kho chung
-        query = query.filter(
-            or_(
-                CauHoiNganHang.MaNguoiDung == user.MaNguoiDung,
-                CauHoiNganHang.TrangThaiDuyet == TrangThaiDuyetEnum.DA_DUYET
-            )
-        )
+        # Quản lý độc lập theo từng cá nhân: giáo viên chỉ xem câu hỏi do chính mình tạo
+        query = query.filter(CauHoiNganHang.MaNguoiTao == user.MaNguoiDung)
 
     if ma_chu_de:
         query = query.filter(CauHoiNganHang.MaChuDe == ma_chu_de)
@@ -64,7 +65,7 @@ def get_danh_sach_cau_hoi(
     if trang_thai:
         query = query.filter(CauHoiNganHang.TrangThaiDuyet == trang_thai)
     if search:
-        query = query.filter(CauHoiNganHang.NoiDungCauHoi.ilike(f"%{search}%"))
+        query = query.filter(CauHoiNganHang.NoiDung.ilike(f"%{search}%"))
 
     return query.offset(skip).limit(limit).all()
 
@@ -76,9 +77,14 @@ def create_cau_hoi(
     user: NguoiDung = Depends(require_giao_vien)
 ):
     """Tạo câu hỏi mới kèm phương án A/B/C/D và tags."""
-    chu_de = db.query(ChuDe).filter(ChuDe.MaChuDe == payload.MaChuDe).first()
-    if not chu_de:
-        raise HTTPException(status_code=400, detail="Chủ đề không tồn tại.")
+    check_question_quota(db, user, add_count=1)
+    chu_de = resolve_chu_de(
+        db, user,
+        ma_chu_de=payload.MaChuDe,
+        ma_mon_hoc=payload.MaDanhMuc,
+        ten_mon_hoc=payload.TenMonHoc,
+        ten_chu_de=payload.TenChuDe,
+    )
 
     # Must have at least 1 correct answer
     has_correct = any(opt.LaDapAnDung for opt in payload.lua_chon)
@@ -86,11 +92,11 @@ def create_cau_hoi(
         raise HTTPException(status_code=400, detail="Câu hỏi phải có ít nhất 1 đáp án đúng.")
 
     cau_hoi = CauHoiNganHang(
-        NoiDungCauHoi=payload.NoiDungCauHoi,
-        MaChuDe=payload.MaChuDe,
+        NoiDung=payload.NoiDung,
+        MaChuDe=chu_de.MaChuDe,
         MucDoNhanThuc=payload.MucDoNhanThuc,
-        TrangThaiDuyet=TrangThaiDuyetEnum.NHAP,
-        MaNguoiDung=user.MaNguoiDung,
+        TrangThaiDuyet=TrangThaiDuyetEnum.DA_DUYET,
+        MaNguoiTao=user.MaNguoiDung,
         SoLanSuDung=0
     )
     db.add(cau_hoi)
@@ -110,6 +116,8 @@ def create_cau_hoi(
     if payload.tu_khoa:
         for tag_name in payload.tu_khoa:
             tag_name_clean = tag_name.strip().lower()
+            if not tag_name_clean:
+                continue
             tag = db.query(TuKhoa).filter(TuKhoa.TenTuKhoa == tag_name_clean).first()
             if not tag:
                 tag = TuKhoa(TenTuKhoa=tag_name_clean)
@@ -123,7 +131,7 @@ def create_cau_hoi(
         for att in payload.tep_dinh_kem:
             tep = TepDinhKemCauHoi(
                 MaCauHoiNH=cau_hoi.MaCauHoiNH,
-                DuongDan=att.DuongDan,
+                DuongDanTep=att.DuongDanTep,
                 LoaiTep=att.LoaiTep
             )
             db.add(tep)
@@ -131,6 +139,59 @@ def create_cau_hoi(
     db.commit()
     db.refresh(cau_hoi)
     return cau_hoi
+
+
+@router.post("/cau-hoi/import-batch", status_code=status.HTTP_201_CREATED)
+def import_batch_cau_hoi(
+    payload: CauHoiImportBatchRequest,
+    db: Session = Depends(get_db),
+    user: NguoiDung = Depends(require_giao_vien),
+):
+    """Nhập hàng loạt câu hỏi đã bóc tách từ file Word/Excel/TXT vào Ngân hàng cá nhân (GV-13)."""
+    check_question_quota(db, user, add_count=len(payload.questions))
+    chu_de = resolve_chu_de(
+        db, user,
+        ma_chu_de=payload.MaChuDe,
+        ma_mon_hoc=payload.MaDanhMuc,
+        ten_mon_hoc=payload.TenMonHoc,
+        ten_chu_de=payload.TenChuDe,
+    )
+
+    valid_levels = {e.value for e in MucDoNhanThucEnum}
+    created_ids = []
+
+    for idx, item in enumerate(payload.questions, start=1):
+        if item.DapAnDungIndex < 0 or item.DapAnDungIndex >= len(item.lua_chon):
+            raise HTTPException(
+                status_code=400,
+                detail=f"Câu {idx} chưa chọn đáp án đúng hợp lệ.",
+            )
+        level_val = item.MucDoNhanThuc if item.MucDoNhanThuc in valid_levels else "NHAN_BIET"
+        cau_hoi = CauHoiNganHang(
+            NoiDung=item.NoiDung.strip(),
+            MaChuDe=chu_de.MaChuDe,
+            MucDoNhanThuc=MucDoNhanThucEnum(level_val),
+            TrangThaiDuyet=TrangThaiDuyetEnum.DA_DUYET,
+            MaNguoiTao=user.MaNguoiDung,
+            SoLanSuDung=0,
+        )
+        db.add(cau_hoi)
+        db.flush()
+
+        for opt_idx, opt_text in enumerate(item.lua_chon):
+            db.add(LuaChonCauHoi(
+                MaCauHoiNH=cau_hoi.MaCauHoiNH,
+                NoiDungLuaChon=opt_text.strip() or f"Phương án {opt_idx + 1}",
+                LaDapAnDung=(opt_idx == item.DapAnDungIndex),
+                ThuTuHienThi=opt_idx + 1,
+            ))
+        created_ids.append(cau_hoi.MaCauHoiNH)
+
+    db.commit()
+    return {
+        "inserted_count": len(created_ids),
+        "created_ids": created_ids,
+    }
 
 
 @router.get("/cau-hoi/{ma_cau_hoi}", response_model=CauHoiResponse)
@@ -143,6 +204,8 @@ def get_chi_tiet_cau_hoi(
     q = db.query(CauHoiNganHang).filter(CauHoiNganHang.MaCauHoiNH == ma_cau_hoi).first()
     if not q:
         raise HTTPException(status_code=404, detail="Không tìm thấy câu hỏi.")
+    if q.MaNguoiTao != user.MaNguoiDung and user.VaiTro != VaiTroEnum.QUAN_TRI:
+        raise HTTPException(status_code=403, detail="Bạn không có quyền xem câu hỏi này.")
     return q
 
 
@@ -163,25 +226,25 @@ def update_cau_hoi(
     if not q:
         raise HTTPException(status_code=404, detail="Không tìm thấy câu hỏi.")
 
-    if q.MaNguoiDung != user.MaNguoiDung and user.VaiTro != VaiTroEnum.QUAN_TRI:
+    if q.MaNguoiTao != user.MaNguoiDung and user.VaiTro != VaiTroEnum.QUAN_TRI:
         raise HTTPException(status_code=403, detail="Bạn không có quyền sửa câu hỏi này.")
 
     # Save audit diff if used in existing exams
     if q.SoLanSuDung > 0:
         diff = {
-            "NoiDungCauHoi_old": q.NoiDungCauHoi,
+            "NoiDung_old": q.NoiDung,
             "MucDoNhanThuc_old": q.MucDoNhanThuc.value if q.MucDoNhanThuc else None,
             "NgaySua": datetime.now(timezone.utc).isoformat()
         }
         history = LichSuChinhSuaCauHoi(
             MaCauHoiNH=q.MaCauHoiNH,
-            MaNguoiDung=user.MaNguoiDung,
+            MaNguoiChinhSua=user.MaNguoiDung,
             NoiDungTruoc=diff
         )
         db.add(history)
 
-    if payload.NoiDungCauHoi:
-        q.NoiDungCauHoi = payload.NoiDungCauHoi
+    if payload.NoiDung:
+        q.NoiDung = payload.NoiDung
     if payload.MaChuDe:
         q.MaChuDe = payload.MaChuDe
     if payload.MucDoNhanThuc:
@@ -234,7 +297,7 @@ def gui_duyet_cau_hoi(
     q = db.query(CauHoiNganHang).filter(CauHoiNganHang.MaCauHoiNH == ma_cau_hoi).first()
     if not q:
         raise HTTPException(status_code=404, detail="Không tìm thấy câu hỏi.")
-    if q.MaNguoiDung != user.MaNguoiDung:
+    if q.MaNguoiTao != user.MaNguoiDung:
         raise HTTPException(status_code=403, detail="Chỉ tác giả mới có quyền gửi duyệt.")
 
     q.TrangThaiDuyet = TrangThaiDuyetEnum.CHO_DUYET
@@ -248,9 +311,15 @@ def duyet_cau_hoi(
     ma_cau_hoi: int,
     payload: CauHoiDuyetRequest,
     db: Session = Depends(get_db),
-    admin: NguoiDung = Depends(require_quan_tri)
+    current_user: NguoiDung = Depends(get_current_user)
 ):
-    """Quản trị viên phê duyệt hoặc từ chối câu hỏi đưa vào Kho chung (AD-02)."""
+    """
+    Phê duyệt hoặc Từ chối câu hỏi đưa vào Kho chung (AD-02 / Thẩm định chuyên môn).
+    Quyền thực hiện:
+    - Admin (Toàn quyền hệ thống).
+    - HOẶC Giáo viên được phân công thẩm định chuyên môn môn học tương ứng.
+    - Không được tự duyệt câu hỏi do chính mình tạo ra.
+    """
     q = db.query(CauHoiNganHang).filter(CauHoiNganHang.MaCauHoiNH == ma_cau_hoi).first()
     if not q:
         raise HTTPException(status_code=404, detail="Không tìm thấy câu hỏi.")
@@ -258,7 +327,49 @@ def duyet_cau_hoi(
     if payload.TrangThaiDuyet not in [TrangThaiDuyetEnum.DA_DUYET, TrangThaiDuyetEnum.TU_CHOI]:
         raise HTTPException(status_code=400, detail="Trạng thái phê duyệt không hợp lệ.")
 
+    # 1. Kiểm tra quyền kiểm duyệt
+    if current_user.VaiTro != VaiTroEnum.QUAN_TRI:
+        # Nếu là giáo viên:
+        # a) Không được tự duyệt câu hỏi của chính mình
+        if q.MaNguoiTao == current_user.MaNguoiDung:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Bạn không thể tự thẩm định/phê duyệt câu hỏi do chính mình tạo ra."
+            )
+
+        # b) Kiểm tra môn học của câu hỏi này
+        mon_hoc_id = q.chu_de.MaDanhMuc if q.chu_de else None
+        if not mon_hoc_id:
+            raise HTTPException(status_code=400, detail="Câu hỏi chưa thuộc chủ đề môn học hợp lệ.")
+
+        # c) Kiểm tra xem giáo viên có được phân công duyệt môn này không
+        phan_cong = db.query(PhanCongDuyetMon).filter(
+            PhanCongDuyetMon.MaNguoiDung == current_user.MaNguoiDung,
+            PhanCongDuyetMon.MaDanhMuc == mon_hoc_id
+        ).first()
+
+        if not phan_cong:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Bạn không có quyền thẩm định chuyên môn cho môn học của câu hỏi này."
+            )
+
+    # 2. Cập nhật trạng thái duyệt
     q.TrangThaiDuyet = payload.TrangThaiDuyet
+    q.NgayCapNhat = datetime.now(timezone.utc)
+
+    # 3. Ghi vết kiểm duyệt (Audit Log)
+    hanh_dong = "DUYET_CAU_HOI" if payload.TrangThaiDuyet == TrangThaiDuyetEnum.DA_DUYET else "TU_CHOI_CAU_HOI"
+    chi_tiet_log = f"CauHoi#{q.MaCauHoiNH}"
+    if payload.LyDoTuChoi:
+        chi_tiet_log += f" | Lý do: {payload.LyDoTuChoi}"
+
+    log = NhatKyHeThong(
+        MaNguoiDung=current_user.MaNguoiDung,
+        HanhDong=hanh_dong,
+        DoiTuongTacDong=chi_tiet_log,
+    )
+    db.add(log)
     db.commit()
     db.refresh(q)
     return q
@@ -274,6 +385,9 @@ def delete_cau_hoi(
     q = db.query(CauHoiNganHang).filter(CauHoiNganHang.MaCauHoiNH == ma_cau_hoi).first()
     if not q:
         raise HTTPException(status_code=404, detail="Không tìm thấy câu hỏi.")
+
+    if q.MaNguoiTao != user.MaNguoiDung and user.VaiTro != VaiTroEnum.QUAN_TRI:
+        raise HTTPException(status_code=403, detail="Bạn không có quyền xóa câu hỏi này.")
 
     if q.SoLanSuDung > 0:
         raise HTTPException(

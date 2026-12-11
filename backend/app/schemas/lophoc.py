@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 # --- Học Sinh Schemas ---
 class HocSinhBase(BaseModel):
     HoTen: str = Field(..., min_length=2, max_length=100, description="Họ tên học sinh")
-    SoBaoDanh: str = Field(..., min_length=1, max_length=20, description="Số báo danh (duy nhất trong lớp)")
+    SoBaoDanh: Optional[str] = Field(None, max_length=20, description="Số báo danh (nếu để trống hệ thống tự cấp)")
 
 
 class HocSinhCreate(HocSinhBase):
@@ -34,22 +34,27 @@ class HocSinhResponse(HocSinhBase):
 # --- Lớp Học Schemas ---
 class LopBase(BaseModel):
     TenLop: str = Field(..., min_length=1, max_length=50, description="Tên lớp, VD: 10A1")
-    MaDanhMuc: int = Field(..., description="Mã khối lớp (DanhMucChung.MaDanhMuc)")
+    MaDanhMuc: Optional[int] = Field(None, description="Mã khối lớp (DanhMucChung.MaDanhMuc)")
 
 
 class LopCreate(LopBase):
-    pass
+    TenKhoiLop: Optional[str] = Field(None, description="Hoặc nhập trực tiếp tên khối lớp, VD: Khối 10")
+    MaNguoiDung: Optional[int] = Field(None, description="ID giáo viên phụ trách (Admin có thể chỉ định)")
 
 
 class LopUpdate(BaseModel):
     TenLop: Optional[str] = None
     MaDanhMuc: Optional[int] = None
+    TenKhoiLop: Optional[str] = None
+    MaNguoiDung: Optional[int] = None
 
 
 class LopResponse(LopBase):
     MaLop: int
+    MaDanhMuc: int
     MaNguoiDung: int
     SoLuongHocSinh: Optional[int] = 0
+    TenGiaoVien: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -58,3 +63,10 @@ class LopDetailResponse(LopResponse):
     hoc_sinh: List[HocSinhResponse] = []
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class ImportExcelResult(BaseModel):
+    added_count: int
+    skipped_count: int
+    errors: List[str] = []
+    danh_sach: List[HocSinhResponse] = []

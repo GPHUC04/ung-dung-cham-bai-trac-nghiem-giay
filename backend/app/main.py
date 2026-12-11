@@ -2,10 +2,12 @@
 main.py — Điểm khởi đầu ứng dụng FastAPI
 Cấu hình: CORS, API docs, startup events, exception handlers
 """
+import os
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.core.config import settings
 from app.api.v1 import api_router
@@ -49,6 +51,11 @@ Token có hiệu lực **24 giờ**.
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    # ── Static storage for uploaded OMR sheet images ────────────────────────
+    storage_dir = os.path.abspath("storage")
+    os.makedirs(os.path.join(storage_dir, "phieu"), exist_ok=True)
+    app.mount("/storage", StaticFiles(directory=storage_dir), name="storage")
 
     # ── API Routes ──────────────────────────────────────────────────────────
     app.include_router(api_router)

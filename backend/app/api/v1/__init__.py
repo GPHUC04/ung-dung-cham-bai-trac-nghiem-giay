@@ -3,7 +3,7 @@ api/v1/__init__.py — Router tổng hợp cho API v1
 Tập hợp tất cả các sub-router vào một prefix chung /api/v1
 """
 from fastapi import APIRouter
-from app.api.v1 import auth, admin, danhmuc, lophoc, nganhang, dethi, chambai, thongke
+from app.api.v1 import auth, admin, danhmuc, lophoc, nganhang, dethi, chambai, thongke, omr_templates, support
 
 api_router = APIRouter(prefix="/api/v1")
 
@@ -16,6 +16,8 @@ api_router.include_router(nganhang.router)
 api_router.include_router(dethi.router)
 api_router.include_router(chambai.router)
 api_router.include_router(thongke.router)
+api_router.include_router(omr_templates.router)
+api_router.include_router(support.router)
 
 
 

@@ -120,11 +120,11 @@ def seed():
     if q_count < 20:
         for i in range(1, 21):
             q = CauHoiNganHang(
-                NoiDungCauHoi=f"Câu {i}: Cho mệnh đề P(x) = x^2 - {i}x + {i} = 0. Giá trị nào của x thỏa mãn?",
+                NoiDung=f"Câu {i}: Cho mệnh đề P(x) = x^2 - {i}x + {i} = 0. Giá trị nào của x thỏa mãn?",
                 MaChuDe=chu_de.MaChuDe,
                 MucDoNhanThuc=MucDoNhanThucEnum.NHAN_BIET if i <= 10 else MucDoNhanThucEnum.THONG_HIEU,
                 TrangThaiDuyet=TrangThaiDuyetEnum.DA_DUYET,
-                MaNguoiDung=gv.MaNguoiDung,
+                MaNguoiTao=gv.MaNguoiDung,
                 SoLanSuDung=0
             )
             db.add(q)

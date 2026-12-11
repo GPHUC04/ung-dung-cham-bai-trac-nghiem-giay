@@ -142,6 +142,7 @@ flowchart TD
 
 ## 🛠 Công nghệ sử dụng
 
+- **Admin Web Portal**: [React 18](https://react.dev/), [Vite](https://vitejs.dev/), [Tailwind CSS](https://tailwindcss.com/), [Lucide React](https://lucide.dev/), [Axios](https://axios-http.com/).
 - **Backend Framework**: [FastAPI](https://fastapi.tiangolo.com/) (Python 3.10+) - Hiệu năng cao, tự động sinh tài liệu Swagger/ReDoc.
 - **Computer Vision / OMR**: [OpenCV (opencv-python-headless)](https://opencv.org/), [NumPy](https://numpy.org/), [Pillow](https://python-pillow.org/).
 - **Database & ORM**: [SQLAlchemy 2.0](https://www.sqlalchemy.org/), [Alembic](https://alembic.sqlalchemy.org/) (Hỗ trợ cả PostgreSQL & SQLite).
@@ -232,7 +233,29 @@ Truy cập kiểm tra hệ thống:
 
 ---
 
-### 4. Kiểm thử (Testing)
+### 4. Khởi chạy Trang Quản trị Admin Web (`admin-web`)
+
+Trang quản trị dành cho Quản trị viên (Admin) quản lý tài khoản giáo viên (AD-01) và theo dõi nhật ký hệ thống (AD-05):
+
+```bash
+cd admin-web
+
+# Cài đặt thư viện nếu chưa có (Node.js >= 18)
+npm install
+
+# Khởi chạy Vite dev server
+npm run dev
+```
+
+- **Địa chỉ truy cập Admin Portal**: [http://localhost:5173/](http://localhost:5173/)
+- **Tài khoản đăng nhập quản trị**:
+  - Tên đăng nhập: `admin`
+  - Mật khẩu: `admin123`
+  *(Có sẵn nút bấm "Điền: admin / admin123" để đăng nhập nhanh)*
+
+---
+
+### 5. Kiểm thử (Testing)
 
 Chạy bộ kiểm thử tự động với `pytest`:
 

@@ -104,6 +104,12 @@ class ChuDe(Base):
         nullable=False,
     )
 
+    MaNguoiDung: Mapped[int | None] = mapped_column(
+        ForeignKey("NguoiDung.MaNguoiDung", ondelete="CASCADE"),
+        nullable=True,
+        comment="NULL = mặc định hệ thống; có ID = chương trình bài học cá nhân của GV",
+    )
+
     # Quan hệ tự tham chiếu: chủ đề cha - chủ đề con
     chu_de_cha: Mapped[ChuDe | None] = relationship(
         "ChuDe",
@@ -238,6 +244,18 @@ class CauHoiNganHang(Base):
         "DeThi_CauHoi",
         back_populates="cau_hoi",
     )
+
+    @property
+    def tu_khoa(self) -> list[str]:
+        return [lk.tu_khoa.TenTuKhoa for lk in self.tu_khoa_lien_ket if lk.tu_khoa]
+
+    @property
+    def ten_chu_de(self) -> str | None:
+        return self.chu_de.TenChuDe if self.chu_de else None
+
+    @property
+    def ma_mon_hoc(self) -> int | None:
+        return self.chu_de.MaDanhMuc if self.chu_de else None
 \
 class LuaChonCauHoi(Base):
     __tablename__ = "LuaChonCauHoi"

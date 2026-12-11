@@ -4,6 +4,7 @@ schemas/dethi.py — Pydantic schemas cho Đề thi & Sinh mã đề (GV-10, GV-
 from datetime import datetime
 from typing import Optional, List, Dict
 from pydantic import BaseModel, ConfigDict, Field
+from app.schemas.nganhang import CauHoiResponse
 
 
 # --- Đề thi Cốt lõi ---
@@ -14,9 +15,27 @@ class DeThiCauHoiInput(BaseModel):
 
 class DeThiCreate(BaseModel):
     TenDeThi: str = Field(..., min_length=3, max_length=150, description="Tên đề thi (VD: Đề thi học kỳ I Toán 10)")
-    MaDanhMuc: int = Field(..., description="Môn học (DanhMucChung.MaDanhMuc)")
+    MaDanhMuc: Optional[int] = Field(None, description="Môn học (DanhMucChung.MaDanhMuc)")
+    TenMonHoc: Optional[str] = Field(None, description="Hoặc nhập tên môn học trực tiếp (VD: Toán, Tiếng Anh)")
     SoLuaChon: int = Field(4, ge=2, le=10, description="Số lựa chọn mỗi câu (mặc định 4: A/B/C/D)")
     danh_sach_cau_hoi: List[DeThiCauHoiInput] = Field(..., min_length=1, description="Danh sách các câu hỏi được chọn")
+
+
+class InlineQuestionInput(BaseModel):
+    NoiDung: str = Field(..., min_length=1)
+    MucDoNhanThuc: str = Field("NHAN_BIET")
+    lua_chon: List[str] = Field(..., min_length=2)
+    DapAnDungIndex: int = Field(..., ge=0)
+
+
+class DeThiImportInlineRequest(BaseModel):
+    TenDeThi: str = Field(..., min_length=3, max_length=150)
+    MaDanhMuc: Optional[int] = None
+    TenMonHoc: Optional[str] = None
+    MaChuDe: Optional[int] = None
+    TenChuDe: Optional[str] = None
+    SoLuaChon: int = Field(4, ge=2, le=8)
+    danh_sach_cau_hoi_moi: List[InlineQuestionInput] = Field(..., min_length=1)
 
 
 class SinhMaDeRequest(BaseModel):
@@ -54,6 +73,17 @@ class DeThiResponse(BaseModel):
     MaNguoiDung: int
     NgayTao: datetime
     so_luong_ma_de: Optional[int] = 0
+    TenMonHoc: Optional[str] = None
+    TenGiaoVien: Optional[str] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class DeThiCauHoiDetailResponse(BaseModel):
+    MaDeThiCauHoi: int
+    MaCauHoiNH: int
+    SoThuTuGoc: int
+    cau_hoi: CauHoiResponse
 
     model_config = ConfigDict(from_attributes=True)
 

@@ -3,7 +3,7 @@ schemas/auth.py — Pydantic schemas cho Authentication (GV-01)
 Validate dữ liệu đầu vào/ra của các API đăng ký, đăng nhập.
 """
 from datetime import datetime
-from typing import Optional
+from typing import Optional, List
 from pydantic import BaseModel, EmailStr, field_validator, model_validator, ConfigDict
 from app.models.nguoidung import VaiTroEnum, TrangThaiTaiKhoanEnum
 
@@ -53,6 +53,17 @@ class DangNhapRequest(BaseModel):
 
 # ── Response schemas (Server → Client) ─────────────────────────────────────
 
+class MonDuyetItem(BaseModel):
+    MaDanhMuc: int
+    TenDanhMuc: str
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class PhanCongDuyetMonRequest(BaseModel):
+    danh_sach_ma_mon: List[int]  # Danh sách MaDanhMuc của các môn học được duyệt
+
+
 class NguoiDungPublic(BaseModel):
     """Thông tin người dùng trả về (không có mật khẩu)"""
     MaNguoiDung: int
@@ -62,6 +73,13 @@ class NguoiDungPublic(BaseModel):
     TrangThaiTaiKhoan: TrangThaiTaiKhoanEnum
     Email: Optional[str] = None
     NgayTao: datetime
+    GioiHanLop: int = 10
+    GioiHanCauHoi: int = 500
+    GioiHanLuotChamThang: int = 1000
+    da_dung_lop: int = 0
+    da_dung_cau_hoi: int = 0
+    da_dung_luot_cham_thang: int = 0
+    cac_mon_duyet: List[MonDuyetItem] = []
 
     model_config = ConfigDict(from_attributes=True)  # Đọc từ SQLAlchemy ORM object
 
@@ -78,3 +96,37 @@ class MessageResponse(BaseModel):
     """Response đơn giản chỉ có thông báo"""
     message: str
     success: bool = True
+
+
+class CapNhatHoSoRequest(BaseModel):
+    """Cập nhật thông tin cá nhân (Họ tên, Email)."""
+    ho_ten: str
+    email: Optional[EmailStr] = None
+
+    @field_validator("ho_ten")
+    @classmethod
+    def validate_ho_ten(cls, v: str) -> str:
+        v = v.strip()
+        if len(v) < 2:
+            raise ValueError("Họ tên phải có ít nhất 2 ký tự")
+        return v
+
+
+class DoiMatKhauRequest(BaseModel):
+    """Đổi mật khẩu tài khoản hiện tại."""
+    mat_khau_cu: str
+    mat_khau_moi: str
+    mat_khau_xac_nhan: str
+
+    @field_validator("mat_khau_moi")
+    @classmethod
+    def validate_mat_khau_moi(cls, v: str) -> str:
+        if len(v) < 6:
+            raise ValueError("Mật khẩu mới phải có ít nhất 6 ký tự")
+        return v
+
+    @model_validator(mode="after")
+    def check_khop(self) -> "DoiMatKhauRequest":
+        if self.mat_khau_moi != self.mat_khau_xac_nhan:
+            raise ValueError("Mật khẩu xác nhận không khớp")
+        return self

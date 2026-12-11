@@ -105,7 +105,8 @@ class OMREngine:
     def process_sheet(
         self,
         image_bytes: bytes,
-        so_cau_hoi: int = 50
+        so_cau_hoi: int = 50,
+        doc_sbd: bool = True
     ) -> Dict[str, Any]:
         """
         Quy trình xử lý full phiếu:
@@ -131,7 +132,8 @@ class OMREngine:
         cell_w = sbd_w // sbd_cols
         cell_h = sbd_h // 10
 
-        for col in range(sbd_cols):
+        # doc_sbd=False: phiếu không có vùng tô SBD (học sinh ghi họ tên) -> bỏ qua, để trống
+        for col in range(sbd_cols if doc_sbd else 0):
             max_fill = 0.0
             best_digit = 0
             for digit in range(10):
@@ -175,22 +177,31 @@ class OMREngine:
 
         options_letters = ["A", "B", "C", "D"]
 
-        # Giả định bố cục 2 cột (Cột 1: Câu 1-25; Cột 2: Câu 26-50)
-        col_width = 400
+        # Bố cục động, phải khớp với phiếu in ở admin-web (OmrSheetModal.jsx):
+        # - <= 15 câu: 1 cột căn giữa (x=275, rộng 450)
+        # - > 15 câu : chia đều 2 cột (cột 1 = ceil(n/2) câu), x=60 và x=520, rộng 400
         col_height = 850
         start_y = 420
 
-        columns = [
-            {"x": 60, "start_q": 1, "count": min(25, so_cau_hoi)},
-            {"x": 520, "start_q": 26, "count": max(0, so_cau_hoi - 25)}
-        ]
+        if so_cau_hoi <= 15:
+            col_width = 450
+            max_per_col = so_cau_hoi
+            columns = [{"x": 275, "start_q": 1, "count": so_cau_hoi}]
+        else:
+            col_width = 400
+            half = (so_cau_hoi + 1) // 2
+            max_per_col = max(half, 20)
+            columns = [
+                {"x": 60, "start_q": 1, "count": half},
+                {"x": 520, "start_q": half + 1, "count": so_cau_hoi - half},
+            ]
+
+        q_h = min(36, col_height // max(max_per_col, 15))
+        opt_w = col_width // 4
 
         for col_info in columns:
             if col_info["count"] <= 0:
                 continue
-
-            q_h = col_height // 25
-            opt_w = col_width // 4
 
             for i in range(col_info["count"]):
                 q_num = col_info["start_q"] + i

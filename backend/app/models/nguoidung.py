@@ -24,6 +24,7 @@ from app.core.database import Base
 # Chỉ import để type checker hiểu kiểu; không import thật lúc chạy (tránh import vòng).
 if TYPE_CHECKING:
     from app.models.chambai import PhieuTraLoi
+    from app.models.danhmuc import DanhMucChung
     from app.models.dethi import DeThi
     from app.models.lophoc import Lop
     from app.models.nganhang import CauHoiNganHang, LichSuChinhSuaCauHoi
@@ -71,6 +72,15 @@ class NguoiDung(Base):
     Email: Mapped[str | None] = mapped_column(
         String(100), unique=True, comment="Email liên hệ"
     )
+    GioiHanLop: Mapped[int] = mapped_column(
+        Integer, default=10, server_default="10", comment="Quota tối đa số lớp học"
+    )
+    GioiHanCauHoi: Mapped[int] = mapped_column(
+        Integer, default=500, server_default="500", comment="Quota tối đa câu hỏi ngân hàng"
+    )
+    GioiHanLuotChamThang: Mapped[int] = mapped_column(
+        Integer, default=1000, server_default="1000", comment="Quota lượt chấm OMR mỗi tháng"
+    )
     NgayTao: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 
     # Relationships
@@ -86,6 +96,16 @@ class NguoiDung(Base):
     de_thi: Mapped[list[DeThi]] = relationship(back_populates="giao_vien")
     phieu_tra_loi: Mapped[list[PhieuTraLoi]] = relationship(back_populates="giao_vien_cham")
     lich_su_sua: Mapped[list[LichSuChinhSuaCauHoi]] = relationship(back_populates="nguoi_chinh_sua")
+    mon_duyet_list: Mapped[list[PhanCongDuyetMon]] = relationship(
+        back_populates="nguoi_dung", cascade="all, delete-orphan", lazy="joined"
+    )
+
+    @property
+    def cac_mon_duyet(self) -> list[dict]:
+        return [
+            {"MaDanhMuc": pc.mon_hoc.MaDanhMuc, "TenDanhMuc": pc.mon_hoc.TenDanhMuc}
+            for pc in self.mon_duyet_list if pc.mon_hoc
+        ]
 
     def __repr__(self) -> str:
         return f"<NguoiDung {self.TenDangNhap} [{self.VaiTro}]>"
@@ -147,4 +167,24 @@ class NhatKyHeThong(Base):
     )
     ThoiGian: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 
-    nguoi_dung: Mapped[NguoiDung | None] = relationship(back_populates="nhat_ky") 
+    nguoi_dung: Mapped[NguoiDung | None] = relationship(back_populates="nhat_ky")
+
+
+class PhanCongDuyetMon(Base):
+    """
+    Bảng phân công chuyên môn thẩm định câu hỏi (AD-02 / AD-04).
+    Lưu vết giáo viên được giao quyền thẩm định/duyệt câu hỏi của môn học nào.
+    """
+    __tablename__ = "PhanCongDuyetMon"
+
+    MaNguoiDung: Mapped[int] = mapped_column(
+        Integer, ForeignKey("NguoiDung.MaNguoiDung", ondelete="CASCADE"), primary_key=True
+    )
+    MaDanhMuc: Mapped[int] = mapped_column(
+        Integer, ForeignKey("DanhMucChung.MaDanhMuc", ondelete="CASCADE"), primary_key=True
+    )
+    NgayPhanCong: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+    nguoi_dung: Mapped[NguoiDung] = relationship(back_populates="mon_duyet_list")
+    mon_hoc: Mapped[DanhMucChung] = relationship()
+ 
