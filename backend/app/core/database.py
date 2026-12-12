@@ -27,6 +27,9 @@ def get_engine(db_url: str):
     """
     Tạo SQLAlchemy engine với tham số phù hợp theo Dialect (PostgreSQL hoặc SQLite)
     """
+    if db_url.startswith("postgres://"):
+        db_url = db_url.replace("postgres://", "postgresql://", 1)
+
     if db_url.startswith("sqlite"):
         return create_engine(
             db_url,
@@ -36,10 +39,11 @@ def get_engine(db_url: str):
     else:
         return create_engine(
             db_url,
-            connect_args={"connect_timeout": 3},
+            connect_args={"connect_timeout": 15},
             pool_pre_ping=True,
-            pool_size=10,
-            max_overflow=20,
+            pool_recycle=300,
+            pool_size=5,
+            max_overflow=10,
             echo=settings.DEBUG,
         )
 

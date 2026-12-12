@@ -16,6 +16,8 @@ from app.models.nganhang import (
 )
 from app.models.dethi import DeThi, DeThi_CauHoi, MaDe, DapAnDung
 from app.models.chambai import PhieuTraLoi, ChiTietBaiLam, KetQua, ThongKeCauHoi
+from app.models.omr_template import MauPhieuOMR
+from app.models.support import ThongBaoHeThong, BaoLoiOMR, CauHinhHeThong
 
 __all__ = [
     "NguoiDung", "Quyen", "NguoiDung_Quyen", "NhatKyHeThong",
@@ -25,4 +27,5 @@ __all__ = [
     "CauHoiNH_TuKhoa", "TepDinhKemCauHoi", "LichSuChinhSuaCauHoi",
     "DeThi", "DeThi_CauHoi", "MaDe", "DapAnDung",
     "PhieuTraLoi", "ChiTietBaiLam", "KetQua", "ThongKeCauHoi",
+    "MauPhieuOMR", "ThongBaoHeThong", "BaoLoiOMR", "CauHinhHeThong",
 ]
