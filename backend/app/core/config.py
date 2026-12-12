@@ -15,15 +15,8 @@ class Settings(BaseSettings):
     APP_VERSION: str = "1.0.0"
     DEBUG: bool = False
 
-    # Database
-    DATABASE_URL: str = "postgresql://postgres:postgres@localhost:5432/cham_bai_db"
-
-    # Supabase
-    SUPABASE_URL: str = "https://example.supabase.co"
-    SUPABASE_ANON_KEY: str = "anon-key-placeholder"
-    SUPABASE_SERVICE_ROLE_KEY: str = "service-role-key-placeholder"
-    SUPABASE_BUCKET_PHIEU: str = "phieu-tra-loi"
-    SUPABASE_BUCKET_CAUHOIANH: str = "cau-hoi-hinh-anh"
+    # Database (Neon PostgreSQL hoặc SQLite local fallback)
+    DATABASE_URL: str = "sqlite:///./cham_bai.db"
 
     # JWT
     SECRET_KEY: str = _DEFAULT_SECRET_KEY
