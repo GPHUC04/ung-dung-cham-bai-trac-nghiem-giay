@@ -177,8 +177,8 @@ export const Sidebar = () => {
       {/* Brand Logo & Header */}
       <div className="p-5 sm:p-6 border-b border-slate-800/80 flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-500 flex items-center justify-center text-white shadow-lg shadow-blue-500/20 shrink-0">
-            <GraduationCap className="w-6 h-6" />
+          <div className="w-10 h-10 rounded-xl bg-white p-1 flex items-center justify-center shadow-lg shadow-black/20 shrink-0">
+            <img src="/logo.png" alt="OMR Portal" className="w-full h-full object-contain" />
           </div>
           <div>
             <h1 className="font-bold text-white text-base leading-tight">OMR Portal</h1>

@@ -32,7 +32,10 @@ axiosClient.interceptors.response.use(
         window.location.href = '/login?expired=true';
       }
     }
-    const message = error.response?.data?.detail || error.message || 'Có lỗi xảy ra';
+    const rawDetail = error.response?.data?.detail;
+    const message = Array.isArray(rawDetail)
+      ? rawDetail.map((item) => item?.msg || JSON.stringify(item)).join('; ')
+      : rawDetail || error.message || 'Có lỗi xảy ra';
     return Promise.reject(new Error(message));
   }
 );
