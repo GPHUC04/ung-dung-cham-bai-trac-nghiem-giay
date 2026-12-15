@@ -17,6 +17,10 @@ import {
   Sparkles,
   Image as ImageIcon,
   Smartphone,
+  Maximize2,
+  Minimize2,
+  Zap,
+  ZapOff,
 } from 'lucide-react';
 import { chambaiApi, getSheetImageUrl } from '../api/chambaiApi';
 
@@ -95,6 +99,14 @@ const playFeedbackBeep = (kind = 'success') => {
   }
 };
 
+const normalizeTabKey = (tab) => {
+  if (tab === 'camera' || tab === 'webcam') return 'webcam';
+  return 'batch';
+};
+
+const isMobileViewport = () =>
+  typeof window !== 'undefined' && window.innerWidth < 768;
+
 export const BatchGradingModal = ({
   isOpen,
   initialTab = 'batch',
@@ -107,7 +119,7 @@ export const BatchGradingModal = ({
   onGraded,
   onClose,
 }) => {
-  const [activeTab, setActiveTab] = useState(initialTab); // 'batch' | 'webcam'
+  const [activeTab, setActiveTab] = useState(() => normalizeTabKey(initialTab)); // 'batch' | 'webcam'
 
   // Cấu hình chung
   const [examId, setExamId] = useState(defaultExamId);
@@ -121,7 +133,7 @@ export const BatchGradingModal = ({
   const [progress, setProgress] = useState({ done: 0, total: 0, currentName: '' });
   const abortBatchRef = useRef(false);
 
-  // State Webcam
+  // State Webcam / Mobile Scanner
   const videoRef = useRef(null);
   const streamRef = useRef(null);
   const analysisCanvasRef = useRef(null);
@@ -131,6 +143,10 @@ export const BatchGradingModal = ({
 
   const [cameras, setCameras] = useState([]);
   const [selectedDeviceId, setSelectedDeviceId] = useState('');
+  const [facingMode, setFacingMode] = useState('environment'); // 'environment' | 'user'
+  const [isFullscreenScanner, setIsFullscreenScanner] = useState(false);
+  const [torchSupported, setTorchSupported] = useState(false);
+  const [torchOn, setTorchOn] = useState(false);
   const [cameraError, setCameraError] = useState('');
   const [cameraReady, setCameraReady] = useState(false);
   const [autoCapture, setAutoCapture] = useState(false);
@@ -145,10 +161,29 @@ export const BatchGradingModal = ({
   const [sessionResults, setSessionResults] = useState([]);
   const [summaryFilter, setSummaryFilter] = useState('all'); // 'all' | 'issues'
 
+  // Callback ref tự động gắn lại stream khi đổi giữa chế độ thu gọn và toàn màn hình
+  const attachVideoRef = useCallback(
+    (el) => {
+      videoRef.current = el;
+      if (el && streamRef.current && el.srcObject !== streamRef.current) {
+        el.srcObject = streamRef.current;
+        el.play().catch(() => {});
+      }
+    },
+    [cameraReady, isFullscreenScanner]
+  );
+
   // Đồng bộ tab & exam/class mặc định khi mở modal
   useEffect(() => {
-    if (!isOpen) return;
-    setActiveTab(initialTab);
+    if (!isOpen) {
+      setIsFullscreenScanner(false);
+      return;
+    }
+    const norm = normalizeTabKey(initialTab);
+    setActiveTab(norm);
+    if (norm === 'webcam' && isMobileViewport()) {
+      setIsFullscreenScanner(true);
+    }
     if (!examId && defaultExamId) setExamId(defaultExamId);
     if (!classId && defaultClassId) setClassId(defaultClassId);
   }, [isOpen, initialTab, defaultExamId, defaultClassId]);
@@ -188,31 +223,43 @@ export const BatchGradingModal = ({
       videoRef.current.srcObject = null;
     }
     setCameraReady(false);
+    setTorchSupported(false);
+    setTorchOn(false);
     prevFrameRef.current = null;
     holdStartRef.current = null;
     setHoldPercent(0);
   }, []);
 
   const startCamera = useCallback(
-    async (deviceIdOverride = '') => {
+    async (deviceIdOverride = '', preferredFacing = facingMode) => {
       stopCamera();
       setCameraError('');
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        setCameraError('Trình duyệt hiện tại không hỗ trợ truy cập Webcam / Camera.');
+        setCameraError('Trình duyệt hiện tại không hỗ trợ truy cập Camera trực tiếp. Bạn có thể bấm nút "Cam gốc HD" để chụp ảnh.');
         return;
       }
       try {
         const videoConstraint = deviceIdOverride
-          ? { deviceId: { exact: deviceIdOverride }, width: { ideal: 1920 }, height: { ideal: 1080 } }
-          : { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } };
+          ? {
+              deviceId: { exact: deviceIdOverride },
+              width: { ideal: 1920 },
+              height: { ideal: 1440 },
+            }
+          : {
+              facingMode: { ideal: preferredFacing },
+              width: { ideal: 1920 },
+              height: { ideal: 1440 },
+            };
 
         let stream;
         try {
           stream = await navigator.mediaDevices.getUserMedia({ video: videoConstraint, audio: false });
         } catch {
-          // Fallback cấu hình cơ bản nếu camera laptop không hỗ trợ độ phân giải cao
+          // Fallback cấu hình cơ bản nếu thiết bị không hỗ trợ độ phân giải cao
           stream = await navigator.mediaDevices.getUserMedia({
-            video: deviceIdOverride ? { deviceId: { exact: deviceIdOverride } } : true,
+            video: deviceIdOverride
+              ? { deviceId: { exact: deviceIdOverride } }
+              : { facingMode: { ideal: preferredFacing } },
             audio: false,
           });
         }
@@ -220,30 +267,106 @@ export const BatchGradingModal = ({
         streamRef.current = stream;
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
-          await videoRef.current.play().catch(() => { });
+          await videoRef.current.play().catch(() => {});
         }
         setCameraReady(true);
+
+        const activeTrack = stream.getVideoTracks()[0];
+        // Kiểm tra hỗ trợ đèn Flash (Torch) trên điện thoại
+        try {
+          const caps = activeTrack?.getCapabilities?.();
+          setTorchSupported(Boolean(caps && caps.torch));
+        } catch {
+          setTorchSupported(false);
+        }
 
         const devices = await navigator.mediaDevices.enumerateDevices().catch(() => []);
         const videoInputs = devices.filter((d) => d.kind === 'videoinput');
         setCameras(videoInputs);
 
-        const activeTrack = stream.getVideoTracks()[0];
         const activeId = activeTrack?.getSettings?.().deviceId;
         if (activeId) setSelectedDeviceId(activeId);
       } catch (err) {
         if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') {
           setCameraError(
-            'Bạn chưa cấp quyền Camera cho trang web. Hãy bấm biểu tượng ổ khóa trên thanh địa chỉ trình duyệt và cho phép Camera.'
+            'Bạn chưa cấp quyền Camera cho trang web. Hãy bấm biểu tượng ổ khóa trên thanh địa chỉ để cho phép Camera, hoặc dùng nút "Cam gốc HD".'
           );
         } else if (err?.name === 'NotFoundError') {
-          setCameraError('Không tìm thấy Webcam hoặc Camera kết nối với máy tính.');
+          setCameraError('Không tìm thấy Camera trên thiết bị này.');
         } else {
           setCameraError(err?.message || 'Không thể khởi động Camera.');
         }
       }
     },
-    [stopCamera]
+    [stopCamera, facingMode]
+  );
+
+  const toggleTorch = useCallback(async () => {
+    const track = streamRef.current?.getVideoTracks?.()[0];
+    if (!track) return;
+    const next = !torchOn;
+    try {
+      await track.applyConstraints({ advanced: [{ torch: next }] });
+      setTorchOn(next);
+    } catch {
+      // ignore if browser rejects torch constraint
+    }
+  }, [torchOn]);
+
+  const handleFlipCamera = useCallback(() => {
+    const nextFacing = facingMode === 'environment' ? 'user' : 'environment';
+    setFacingMode(nextFacing);
+    setSelectedDeviceId('');
+    startCamera('', nextFacing);
+  }, [facingMode, startCamera]);
+
+  // Chụp từ Camera gốc của điện thoại (fallback 12MP+ sắc nét tuyệt đối)
+  const handleNativeCameraCapture = useCallback(
+    async (fileList) => {
+      const file = fileList?.[0];
+      if (!file) return;
+      if (!examId) {
+        alert('Vui lòng chọn Đề thi trước khi chấm bài.');
+        return;
+      }
+      try {
+        setIsCapturingWebcam(true);
+        const phieu = await chambaiApi.uploadSheet({
+          maDeThi: Number(examId),
+          maLop: classId ? Number(classId) : null,
+          coSbd,
+          file,
+        });
+        const summaryItem = deriveSummaryFromPhieu({
+          filename: `Cam HD (${new Date().toLocaleTimeString('vi-VN')})`,
+          phieu,
+          source: 'webcam',
+        });
+        setLatestWebcamItem(summaryItem);
+        setSessionResults((prev) => [summaryItem, ...prev]);
+        if (soundEnabled) {
+          playFeedbackBeep(summaryItem.status === 'success' ? 'success' : 'warning');
+        }
+        if (onGraded) onGraded();
+      } catch (err) {
+        const errItem = {
+          id: `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+          maPhieu: null,
+          filename: `Cam HD (${new Date().toLocaleTimeString('vi-VN')})`,
+          source: 'webcam',
+          status: 'error',
+          warnings: [],
+          error: err.message || 'Không nhận diện được phiếu OMR.',
+          phieu: null,
+        };
+        setLatestWebcamItem(errItem);
+        setSessionResults((prev) => [errItem, ...prev]);
+        if (soundEnabled) playFeedbackBeep('error');
+      } finally {
+        setIsCapturingWebcam(false);
+      }
+    },
+    [examId, classId, coSbd, soundEnabled, onGraded]
   );
 
   useEffect(() => {
@@ -577,14 +700,19 @@ export const BatchGradingModal = ({
               </button>
               <button
                 type="button"
-                onClick={() => setActiveTab('webcam')}
+                onClick={() => {
+                  setActiveTab('webcam');
+                  if (isMobileViewport()) {
+                    setIsFullscreenScanner(true);
+                  }
+                }}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${activeTab === 'webcam'
                     ? 'bg-white text-blue-700 shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
                   }`}
               >
                 <Camera className="w-3.5 h-3.5" />
-                <span>Webcam máy tính (Dự phòng)</span>
+                <span>Quét Camera</span>
               </button>
             </div>
 
@@ -803,33 +931,55 @@ export const BatchGradingModal = ({
               )}
             </div>
           ) : (
-            /* TAB 2: CHẤM BẰNG WEBCAM / CAMERA LAPTOP */
+            /* TAB 2: CHẤM BẰNG CAMERA ĐIỆN THOẠI / WEBCAM */
             <div className="space-y-4">
-              {/* Banner khuyến khích sử dụng Mobile App */}
-              <div className="p-3.5 rounded-2xl bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200/80 flex items-center justify-between gap-3">
+              {/* Banner mở nhanh chế độ Toàn màn hình trên Điện thoại */}
+              <div className="p-3.5 rounded-2xl bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200/80 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
                   <div className="p-2 rounded-xl bg-blue-600 text-white shadow-2xs shrink-0">
                     <Smartphone className="w-5 h-5" />
                   </div>
                   <div>
                     <div className="text-xs sm:text-sm font-bold text-slate-900">
-                      Khuyến khích: Dùng Ứng dụng di động để chấm nhanh và mượt mà nhất
+                      Chế độ Quét Toàn màn hình dành cho Điện thoại
                     </div>
                     <div className="text-[11px] sm:text-xs text-slate-600 mt-0.5">
-                      Camera điện thoại hỗ trợ tự động lấy nét, đèn flash và quét liên tục trên mặt bàn (chấm 40 bài/lớp chỉ 2 phút không mỏi tay).
+                      Phóng to khung ngắm dọc 100% màn hình, hỗ trợ đèn Flash, tự động chụp liên tục và nút Camera gốc HD.
                     </div>
                   </div>
                 </div>
-                <span className="hidden sm:inline-block px-2.5 py-1 rounded-lg bg-white/80 text-blue-700 text-[11px] font-semibold border border-blue-200 shrink-0">
-                  Webcam máy tính: Thích hợp chấm vài bài lẻ
-                </span>
+                <div className="flex items-center gap-2 w-full sm:w-auto">
+                  <button
+                    type="button"
+                    onClick={() => setIsFullscreenScanner(true)}
+                    className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm"
+                  >
+                    <Maximize2 className="w-3.5 h-3.5" />
+                    <span>Mở Quét Toàn màn hình</span>
+                  </button>
+                  <label className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold border border-slate-300 cursor-pointer">
+                    <Camera className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>Cam gốc HD</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      disabled={isCapturingWebcam}
+                      onChange={(e) => {
+                        handleNativeCameraCapture(e.target.files);
+                        e.target.value = '';
+                      }}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
                 {/* Khung Camera bên trái */}
                 <div className="lg:col-span-7 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 flex-1 min-w-[200px]">
+                    <div className="flex items-center gap-2 flex-1 min-w-[180px]">
                       <select
                         value={selectedDeviceId}
                         onChange={(e) => {
@@ -850,15 +1000,29 @@ export const BatchGradingModal = ({
                       </select>
                       <button
                         type="button"
-                        onClick={() => startCamera(selectedDeviceId)}
+                        onClick={handleFlipCamera}
                         className="p-1.5 text-slate-600 hover:bg-slate-100 rounded-xl border border-slate-200"
-                        title="Kết nối lại Camera"
+                        title="Đổi Camera sau / trước"
                       >
                         <RefreshCw className="w-4 h-4" />
                       </button>
                     </div>
 
                     <div className="flex items-center gap-1.5">
+                      {torchSupported && (
+                        <button
+                          type="button"
+                          onClick={toggleTorch}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold border ${
+                            torchOn
+                              ? 'bg-amber-100 text-amber-800 border-amber-300'
+                              : 'bg-white text-slate-600 border-slate-200'
+                          }`}
+                        >
+                          {torchOn ? <Zap className="w-3.5 h-3.5" /> : <ZapOff className="w-3.5 h-3.5" />}
+                          <span>Flash</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => setMirrorPreview((v) => !v)}
@@ -882,36 +1046,61 @@ export const BatchGradingModal = ({
                         {soundEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
                         <span>Âm báo</span>
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => setIsFullscreenScanner(true)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-slate-900 text-white"
+                        title="Phóng toàn màn hình"
+                      >
+                        <Maximize2 className="w-3.5 h-3.5" />
+                      </button>
                     </div>
                   </div>
 
-                  {/* Khung Video + Overlay 4 góc căn phiếu */}
-                  <div className="relative rounded-2xl overflow-hidden bg-slate-950 aspect-[16/10] flex items-center justify-center border border-slate-300">
+                  {/* Khung Video: Dọc 3:4 trên điện thoại, ngang 16:10 trên máy tính */}
+                  <div className="relative rounded-2xl overflow-hidden bg-slate-950 aspect-[3/4] sm:aspect-[16/10] flex items-center justify-center border border-slate-300">
                     {cameraError ? (
                       <div className="p-6 text-center text-slate-200 space-y-3 max-w-md">
                         <AlertTriangle className="w-10 h-10 text-amber-400 mx-auto" />
                         <div className="text-sm font-semibold">{cameraError}</div>
-                        <button
-                          type="button"
-                          onClick={() => startCamera(selectedDeviceId)}
-                          className="px-4 py-2 text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white rounded-xl"
-                        >
-                          Thử bật lại Camera
-                        </button>
+                        <div className="flex flex-wrap items-center justify-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => startCamera(selectedDeviceId)}
+                            className="px-4 py-2 text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white rounded-xl"
+                          >
+                            Thử bật lại Camera
+                          </button>
+                          <label className="px-4 py-2 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl cursor-pointer">
+                            Dùng Cam gốc HD
+                            <input
+                              type="file"
+                              accept="image/*"
+                              capture="environment"
+                              onChange={(e) => {
+                                handleNativeCameraCapture(e.target.files);
+                                e.target.value = '';
+                              }}
+                              className="hidden"
+                            />
+                          </label>
+                        </div>
                       </div>
                     ) : (
                       <>
-                        <video
-                          ref={videoRef}
-                          autoPlay
-                          playsInline
-                          muted
-                          className={`w-full h-full object-contain ${mirrorPreview ? '-scale-x-100' : ''}`}
-                        />
+                        {!isFullscreenScanner && (
+                          <video
+                            ref={attachVideoRef}
+                            autoPlay
+                            playsInline
+                            muted
+                            className={`w-full h-full object-cover sm:object-contain ${mirrorPreview ? '-scale-x-100' : ''}`}
+                          />
+                        )}
                         {/* Khung hướng dẫn tỷ lệ phiếu OMR 5:7 */}
                         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
                           <div
-                            className={`relative h-[86%] aspect-[5/7] rounded-xl border-2 transition-colors ${webcamStatus === 'holding'
+                            className={`relative w-[82%] sm:w-auto sm:h-[86%] aspect-[5/7] max-h-[90%] rounded-xl border-2 transition-colors ${webcamStatus === 'holding'
                                 ? 'border-emerald-400 shadow-[0_0_0_9999px_rgba(15,23,42,0.35)]'
                                 : webcamStatus === 'cooldown'
                                   ? 'border-amber-400 shadow-[0_0_0_9999px_rgba(15,23,42,0.45)]'
@@ -926,7 +1115,7 @@ export const BatchGradingModal = ({
                         </div>
 
                         {/* Thanh trạng thái trên khung video */}
-                        <div className="absolute bottom-3 left-1/2 -translate-x-1/2 px-3.5 py-1.5 rounded-full bg-slate-900/80 text-white text-[11px] font-semibold backdrop-blur-xs flex items-center gap-2 whitespace-nowrap">
+                        <div className="absolute bottom-3 inset-x-3 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 px-3 py-1.5 rounded-full bg-slate-900/80 text-white text-[11px] font-semibold backdrop-blur-xs flex items-center justify-center gap-2 text-center">
                           {isCapturingWebcam ? (
                             <span>Đang gửi OMR chấm điểm...</span>
                           ) : autoCapture ? (
@@ -940,7 +1129,7 @@ export const BatchGradingModal = ({
                               <span>Tự động chụp đang bật — Đặt 4 góc đen vào khung</span>
                             )
                           ) : (
-                            <span>Đặt 4 góc phiếu vào khung rồi bấm Chụp (hoặc phím Space)</span>
+                            <span>Đặt 4 góc phiếu vào khung rồi bấm Chụp</span>
                           )}
                         </div>
                       </>
@@ -1282,6 +1471,322 @@ export const BatchGradingModal = ({
           </button>
         </div>
       </div>
+
+      {/* =====================================================================
+          CHẾ ĐỘ QUÉT CAMERA TOÀN MÀN HÌNH (TỐI ƯU CHO ĐIỆN THOẠI DI ĐỘNG)
+         ===================================================================== */}
+      {activeTab === 'webcam' && isFullscreenScanner && (
+        <div className="fixed inset-0 z-[45] bg-black text-white flex flex-col select-none">
+          {/* TOP HUD: Chọn nhanh Đề/Lớp + Flash + Đổi Cam + Thu nhỏ / Đóng */}
+          <div className="px-3 pt-3 pb-2 bg-gradient-to-b from-black/85 via-black/55 to-transparent space-y-2 z-10">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <span className="px-2.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-xs font-bold">
+                  Đã quét: {sessionResults.length}
+                </span>
+                {torchSupported && (
+                  <button
+                    type="button"
+                    onClick={toggleTorch}
+                    className={`p-2 rounded-full border transition-colors ${
+                      torchOn
+                        ? 'bg-amber-400 text-slate-950 border-amber-300'
+                        : 'bg-white/15 text-white border-white/20'
+                    }`}
+                    title="Bật / Tắt đèn Flash"
+                  >
+                    {torchOn ? <Zap className="w-4 h-4" /> : <ZapOff className="w-4 h-4" />}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleFlipCamera}
+                  className="p-2 rounded-full bg-white/15 border border-white/20 text-white active:scale-95"
+                  title="Đổi Camera trước / sau"
+                >
+                  <RefreshCw className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSoundEnabled((v) => !v)}
+                  className={`p-2 rounded-full border ${
+                    soundEnabled
+                      ? 'bg-emerald-500/25 border-emerald-400/40 text-emerald-200'
+                      : 'bg-white/10 border-white/15 text-slate-300'
+                  }`}
+                  title="Âm báo"
+                >
+                  {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+                </button>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setIsFullscreenScanner(false)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-white/15 border border-white/20 text-xs font-semibold text-white"
+                  title="Thu nhỏ về bảng tổng kết"
+                >
+                  <Minimize2 className="w-3.5 h-3.5" />
+                  <span>Bảng điểm</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="p-2 rounded-full bg-white/15 border border-white/20 text-white"
+                  title="Đóng trình quét"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Bộ chọn nhanh Đề thi & Lớp ngay trên màn hình quét */}
+            <div className="grid grid-cols-12 gap-1.5">
+              <select
+                value={examId}
+                onChange={(e) => setExamId(e.target.value)}
+                className={`col-span-7 px-2.5 py-1.5 rounded-xl text-xs font-semibold border backdrop-blur-md truncate ${
+                  !examId
+                    ? 'bg-amber-500/30 border-amber-300 text-amber-100'
+                    : 'bg-white/15 border-white/20 text-white'
+                }`}
+              >
+                <option value="" className="text-slate-900">
+                  ⚠️ Chọn đề thi cần chấm...
+                </option>
+                {exams.map((ex) => (
+                  <option key={ex.MaDeThi} value={ex.MaDeThi} className="text-slate-900">
+                    {ex.TenDeThi} ({ex.SoCau} câu)
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={classId}
+                onChange={(e) => setClassId(e.target.value)}
+                className="col-span-5 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-white/15 border border-white/20 text-white backdrop-blur-md truncate"
+              >
+                <option value="" className="text-slate-900">
+                  Tất cả lớp
+                </option>
+                {classes.map((cls) => (
+                  <option key={cls.MaLop} value={cls.MaLop} className="text-slate-900">
+                    Lớp {cls.TenLop}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* VIEWPORT CAMERA DỌC TOÀN MÀN HÌNH */}
+          <div className="flex-1 relative overflow-hidden flex items-center justify-center">
+            {cameraError ? (
+              <div className="p-6 text-center space-y-4 max-w-sm">
+                <AlertTriangle className="w-12 h-12 text-amber-400 mx-auto" />
+                <p className="text-sm text-slate-200 leading-relaxed">{cameraError}</p>
+                <div className="flex flex-col gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => startCamera(selectedDeviceId)}
+                    className="w-full py-2.5 rounded-xl bg-blue-600 text-white text-sm font-bold"
+                  >
+                    Thử kết nối lại Camera
+                  </button>
+                  <label className="w-full py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-bold cursor-pointer inline-flex items-center justify-center gap-2">
+                    <Camera className="w-4 h-4" />
+                    <span>Chụp bằng Camera gốc điện thoại (HD)</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      onChange={(e) => {
+                        handleNativeCameraCapture(e.target.files);
+                        e.target.value = '';
+                      }}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+              </div>
+            ) : (
+              <>
+                <video
+                  ref={attachVideoRef}
+                  autoPlay
+                  playsInline
+                  muted
+                  className={`absolute inset-0 w-full h-full object-cover ${mirrorPreview ? '-scale-x-100' : ''}`}
+                />
+
+                {/* Khung căn 4 góc tờ A4 rộng tối đa cho điện thoại */}
+                <div className="pointer-events-none relative z-10 w-[88vw] max-w-[440px] max-h-[90%] aspect-[5/7] rounded-2xl border-2 border-white/70 shadow-[0_0_0_9999px_rgba(0,0,0,0.42)] flex flex-col justify-between">
+                  <span className="absolute -top-1 -left-1 w-7 h-7 border-t-4 border-l-4 border-emerald-400 rounded-tl-lg" />
+                  <span className="absolute -top-1 -right-1 w-7 h-7 border-t-4 border-r-4 border-emerald-400 rounded-tr-lg" />
+                  <span className="absolute -bottom-1 -left-1 w-7 h-7 border-b-4 border-l-4 border-emerald-400 rounded-bl-lg" />
+                  <span className="absolute -bottom-1 -right-1 w-7 h-7 border-b-4 border-r-4 border-emerald-400 rounded-br-lg" />
+
+                  {/* Thanh tiến trình Auto-Capture ngay cạnh trên khung */}
+                  {autoCapture && webcamStatus === 'holding' && (
+                    <div className="m-3 h-2 rounded-full bg-black/50 overflow-hidden border border-white/20">
+                      <div
+                        className="h-full bg-emerald-400 transition-all duration-100"
+                        style={{ width: `${Math.round(holdPercent * 100)}%` }}
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {/* Chỉ dẫn ngắn gọn */}
+                <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-20 px-3.5 py-1 rounded-full bg-black/65 backdrop-blur-md text-[11px] font-semibold text-slate-100 whitespace-nowrap border border-white/15">
+                  {!examId ? (
+                    <span className="text-amber-300">Hãy chọn Đề thi ở thanh trên trước khi chụp</span>
+                  ) : isCapturingWebcam ? (
+                    <span className="text-sky-300">Đang nhận diện OMR &amp; chấm điểm...</span>
+                  ) : autoCapture ? (
+                    webcamStatus === 'holding' ? (
+                      <span className="text-emerald-300">
+                        Giữ yên phiếu... {Math.round(holdPercent * 100)}%
+                      </span>
+                    ) : webcamStatus === 'cooldown' ? (
+                      <span className="text-amber-300">Đã chấm xong! Đưa phiếu tiếp theo vào</span>
+                    ) : (
+                      <span>Tự động chụp: Đặt vừa 4 góc đen vào khung</span>
+                    )
+                  ) : (
+                    <span>Căn 4 góc đen của phiếu vào khung rồi bấm nút Chụp</span>
+                  )}
+                </div>
+
+                {/* THẺ KẾT QUẢ NỔI TỨC THÌ NGAY TRÊN MÀN HÌNH QUÉT */}
+                {latestWebcamItem && (
+                  <div className="absolute bottom-3 inset-x-3 z-20 rounded-2xl bg-slate-900/92 backdrop-blur-md border border-white/20 p-3 shadow-2xl">
+                    {latestWebcamItem.status === 'error' ? (
+                      <div className="flex items-start justify-between gap-2 text-rose-300 text-xs">
+                        <div className="flex items-start gap-2">
+                          <XCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                          <div>
+                            <div className="font-bold text-white">Không đọc được phiếu vừa chụp</div>
+                            <div className="text-[11px] text-rose-200 mt-0.5">
+                              {latestWebcamItem.error} — Hãy giữ phẳng phiếu và đủ sáng 4 góc đen.
+                            </div>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setLatestWebcamItem(null)}
+                          className="p-1 text-slate-400 hover:text-white"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="px-3 py-1.5 rounded-xl bg-emerald-500 text-slate-950 font-black text-lg leading-none shrink-0">
+                            {latestWebcamItem.phieu?.ket_qua
+                              ? Number(latestWebcamItem.phieu.ket_qua.Diem).toFixed(2)
+                              : '0.00'}
+                          </div>
+                          <div className="min-w-0 text-xs">
+                            <div className="font-bold text-white truncate">
+                              {latestWebcamItem.phieu?.TenHocSinh || 'Chưa khớp tên HS'}{' '}
+                              <span className="font-mono text-slate-300 font-normal">
+                                ({latestWebcamItem.phieu?.SoBaoDanh || 'Không SBD'})
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-slate-300 flex items-center gap-2 mt-0.5">
+                              <span>Mã đề: <strong className="text-sky-300">{latestWebcamItem.phieu?.SoHieuMaDe || '?'}</strong></span>
+                              <span className="text-emerald-300">Đúng {latestWebcamItem.phieu?.ket_qua?.SoCauDung ?? 0}</span>
+                              <span className="text-rose-300">Sai {latestWebcamItem.phieu?.ket_qua?.SoCauSai ?? 0}</span>
+                            </div>
+                            {latestWebcamItem.warnings.length > 0 && (
+                              <div className="text-[11px] text-amber-300 truncate mt-0.5">
+                                ⚠️ {latestWebcamItem.warnings[0]}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {latestWebcamItem.maPhieu && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenSheetDetail?.(latestWebcamItem.maPhieu)}
+                              className="px-3 py-1.5 rounded-xl bg-blue-600 text-white text-xs font-bold"
+                            >
+                              Xem / Sửa
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setLatestWebcamItem(null)}
+                            className="p-1.5 text-slate-400 hover:text-white"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+
+          {/* BOTTOM THUMB CONTROLS: Tự động chụp | Nút Chụp tròn lớn | Cam gốc HD */}
+          <div className="px-4 py-4 bg-black/95 border-t border-white/10 flex items-center justify-between gap-3 z-10">
+            <button
+              type="button"
+              onClick={() => {
+                cooldownRef.current = false;
+                setAutoCapture((v) => !v);
+              }}
+              className={`flex-1 py-2.5 px-3 rounded-2xl text-xs font-bold border flex items-center justify-center gap-1.5 transition-colors ${
+                autoCapture
+                  ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200'
+                  : 'bg-white/10 border-white/15 text-slate-300'
+              }`}
+            >
+              <Sparkles className="w-4 h-4 shrink-0" />
+              <span>{autoCapture ? 'Tự chụp: BẬT' : 'Tự chụp: TẮT'}</span>
+            </button>
+
+            {/* Nút Shutter tròn lớn chuẩn Camera điện thoại */}
+            <button
+              type="button"
+              disabled={!cameraReady || isCapturingWebcam || !examId}
+              onClick={captureAndGradeFromWebcam}
+              aria-label="Chụp và chấm ngay"
+              className="w-16 h-16 rounded-full border-4 border-white flex items-center justify-center p-1 active:scale-95 transition-transform disabled:opacity-40 shrink-0"
+            >
+              <span
+                className={`w-full h-full rounded-full flex items-center justify-center ${
+                  isCapturingWebcam ? 'bg-amber-400 animate-pulse' : 'bg-white'
+                }`}
+              >
+                <Camera className="w-6 h-6 text-slate-900" />
+              </span>
+            </button>
+
+            <label className="flex-1 py-2.5 px-3 rounded-2xl text-xs font-bold bg-white/10 border border-white/15 text-slate-200 flex items-center justify-center gap-1.5 cursor-pointer active:scale-95">
+              <Smartphone className="w-4 h-4 text-sky-300 shrink-0" />
+              <span>Cam gốc HD</span>
+              <input
+                type="file"
+                accept="image/*"
+                capture="environment"
+                disabled={isCapturingWebcam}
+                onChange={(e) => {
+                  handleNativeCameraCapture(e.target.files);
+                  e.target.value = '';
+                }}
+                className="hidden"
+              />
+            </label>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

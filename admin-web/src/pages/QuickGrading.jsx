@@ -38,7 +38,7 @@ export const QuickGrading = () => {
   const [loading, setLoading] = useState(true);
 
   const [batchModalOpen, setBatchModalOpen] = useState(false);
-  const [batchInitialTab, setBatchInitialTab] = useState('upload');
+  const [batchInitialTab, setBatchInitialTab] = useState('batch');
   const [detailModal, setDetailModal] = useState({ isOpen: false, maPhieu: null });
   const [latestUpdatedSheet, setLatestUpdatedSheet] = useState(null);
   const [scoreCardsOpen, setScoreCardsOpen] = useState(false);
@@ -179,7 +179,7 @@ export const QuickGrading = () => {
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <button
                 type="button"
-                onClick={() => openGrading('upload')}
+                onClick={() => openGrading('batch')}
                 className="text-left p-5 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-blue-50/60 hover:border-blue-300 hover:-translate-y-0.5 hover:shadow-md transition-all group"
               >
                 <div className="w-11 h-11 rounded-xl bg-blue-600 text-white flex items-center justify-center mb-3.5 shadow-sm">
@@ -195,7 +195,7 @@ export const QuickGrading = () => {
 
               <button
                 type="button"
-                onClick={() => openGrading('upload')}
+                onClick={() => openGrading('batch')}
                 className="text-left p-5 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-indigo-50/60 hover:border-indigo-300 hover:-translate-y-0.5 hover:shadow-md transition-all group"
               >
                 <div className="w-11 h-11 rounded-xl bg-indigo-600 text-white flex items-center justify-center mb-3.5 shadow-sm">
@@ -211,17 +211,17 @@ export const QuickGrading = () => {
 
               <button
                 type="button"
-                onClick={() => openGrading('camera')}
+                onClick={() => openGrading('webcam')}
                 className="text-left p-5 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-emerald-50/60 hover:border-emerald-300 hover:-translate-y-0.5 hover:shadow-md transition-all group"
               >
                 <div className="w-11 h-11 rounded-xl bg-emerald-600 text-white flex items-center justify-center mb-3.5 shadow-sm">
                   <Camera className="w-5 h-5" />
                 </div>
                 <div className="font-bold text-slate-900 group-hover:text-emerald-700">
-                  Quét trực tiếp bằng Webcam
+                  Quét Camera Toàn màn hình
                 </div>
                 <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                  Đưa từng phiếu bài làm vào trước camera máy tính hoặc điện thoại để tự động chụp và đọc điểm liên tục.
+                  Mở khung quét toàn màn hình trên điện thoại (hoặc Webcam laptop) để căn 4 góc phiếu và chấm điểm liên tục.
                 </p>
               </button>
             </div>
