@@ -6,6 +6,7 @@ import {
   Tag,
   FolderOpen,
 } from 'lucide-react';
+import { RichText } from './RichText';
 
 const MUC_DO_CONFIG = {
   NHAN_BIET: { label: 'Nhận biết', color: 'bg-sky-50 text-sky-700 border-sky-200' },
@@ -54,7 +55,7 @@ export const QuestionCard = ({
         )}
 
         <div className="mt-2 text-slate-900 font-medium text-sm sm:text-base leading-relaxed">
-          {question.NoiDung}
+          <RichText text={question.NoiDung} />
         </div>
 
         {/* Từ khóa (Tags) */}
@@ -106,7 +107,7 @@ export const QuestionCard = ({
                 >
                   {letter}
                 </span>
-                <span className="flex-1 mt-0.5">{opt.NoiDungLuaChon}</span>
+                <span className="flex-1 mt-0.5"><RichText text={opt.NoiDungLuaChon} /></span>
                 {isCorrect && (
                   <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                 )}

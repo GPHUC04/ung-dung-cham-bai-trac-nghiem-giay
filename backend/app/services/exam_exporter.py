@@ -177,12 +177,61 @@ def build_ma_de_paper_data(db: Session, de_thi: DeThi, ma_de: MaDe) -> Dict[str,
     }
 
 
+_UNI_SUB_TO_ASCII = str.maketrans("₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎", "0123456789+-=()")
+_UNI_SUP_TO_ASCII = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾", "0123456789+-=()")
+
+# Ký hiệu các nguyên tố hóa học (2 chữ cái đứng trước 1 chữ cái để khớp tham lam đúng)
+_CHEM_ELEMENTS = (
+    "He|Li|Be|Ne|Na|Mg|Al|Si|Cl|Ar|Ca|Sc|Ti|Cr|Mn|Fe|Co|Ni|Cu|Zn|Ga|Ge|As|Se|Br|Kr|"
+    "Rb|Sr|Zr|Nb|Mo|Ru|Rh|Pd|Ag|Cd|In|Sn|Sb|Te|Xe|Cs|Ba|La|Ce|Nd|Eu|Gd|Tb|Dy|Ho|Er|"
+    "Tm|Yb|Lu|Hf|Ta|Re|Os|Ir|Pt|Au|Hg|Tl|Pb|Bi|Po|At|Rn|Fr|Ra|Ac|Th|Pa|Np|Pu|Am|Cm|"
+    "H|B|C|N|O|F|P|S|K|V|Y|I|W|U"
+)
+# Đơn chất phổ biến 1 nguyên tố kèm chỉ số (VD: O2, H2, N2, Cl2, Br2, I2, F2, O3, P4, S8)
+_SINGLE_ELEM_MOLECULES = {"H2", "N2", "O2", "O3", "F2", "Cl2", "Br2", "I2", "P4", "S8"}
+_CHEM_UNIT = rf"(?:(?:{_CHEM_ELEMENTS})\d*|\((?:(?:{_CHEM_ELEMENTS})\d*)+\)\d*)"
+_CHEM_TOKEN_RE = re.compile(rf"(?<![A-Za-z0-9_])({_CHEM_UNIT}+)(?![A-Za-z0-9_])")
+_CHEM_PART_RE = re.compile(rf"({_CHEM_ELEMENTS}|\))(\d+)")
+
+
+def _normalize_chem_and_unicode(text: str) -> str:
+    """
+    Chuẩn hóa chỉ số dưới/trên Unicode (SO₂, Fe³⁺) và công thức hóa học viết thường
+    (SO2, H2SO4, Ca(OH)2, Al2(SO4)3, O2...) thành cú pháp _{...} / ^{...} để xuất Word chuẩn.
+    """
+    # 1. Chuyển chuỗi chỉ số Unicode sang _{...} / ^{...}
+    out = re.sub(
+        r"[₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎]+",
+        lambda m: f"_{{{m.group(0).translate(_UNI_SUB_TO_ASCII)}}}",
+        text,
+    )
+    out = re.sub(
+        r"[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾]+",
+        lambda m: f"^{{{m.group(0).translate(_UNI_SUP_TO_ASCII)}}}",
+        out,
+    )
+
+    # 2. Nhận diện công thức hóa học viết liền không có dấu _ (VD: SO2, H2SO4, Ca(OH)2)
+    def _repl_chem(m: re.Match) -> str:
+        tok = m.group(1)
+        if not any(ch.isdigit() for ch in tok):
+            return tok
+        # Nếu là đơn chất 1 nguyên tố (VD: O2, Cl2) -> chỉ nhận danh sách phân tử hóa học thực tế
+        elem_matches = re.findall(rf"(?:{_CHEM_ELEMENTS})", tok)
+        if len(elem_matches) == 1 and "(" not in tok:
+            if tok not in _SINGLE_ELEM_MOLECULES:
+                return tok
+        return _CHEM_PART_RE.sub(r"\1_{\2}", tok)
+
+    return _CHEM_TOKEN_RE.sub(_repl_chem, out)
+
+
 def _add_formatted_runs(paragraph, text: str, bold: bool = False, underline: bool = False, color: RGBColor | None = None) -> None:
-    """Thêm text vào paragraph Word, tự động chuyển ^ (mũ) và _ (chỉ số dưới) thành superscript/subscript."""
+    """Thêm text vào paragraph Word, tự động chuyển ^, _, chỉ số Unicode và công thức hóa học (SO2 -> SO₂)."""
     if not text:
         return
     # Bỏ dấu $ bao quanh công thức nếu có để hiển thị sạch trong Word
-    cleaned = text.replace("$$", "").replace("$", "")
+    cleaned = _normalize_chem_and_unicode(text.replace("$$", "").replace("$", ""))
     pattern = re.compile(r"(\^\{[^}]+\}|\^[a-zA-Z0-9+-]+|_\{[^}]+\}|_[a-zA-Z0-9]+)")
     pos = 0
     for m in pattern.finditer(cleaned):

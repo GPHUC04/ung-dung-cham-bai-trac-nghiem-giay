@@ -28,6 +28,7 @@ import { Header } from '../components/Header';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { OmrSheetModal } from '../components/OmrSheetModal';
 import { ComboSelect } from '../components/ComboSelect';
+import { RichText, formatChemAndMathHtml } from '../components/RichText';
 import { dethiApi } from '../api/dethiApi';
 import { danhmucApi, nganHangApi } from '../api/nganHangApi';
 
@@ -658,24 +659,8 @@ export const ExamsAndShuffle = () => {
           .replace(/</g, '&lt;')
           .replace(/>/g, '&gt;');
 
-      // Chuyển ^ và _ thành <sup>/<sub> cho văn bản thường (ngoài vùng $...$ của KaTeX)
-      const formatMathHtml = (raw) => {
-        const text = String(raw ?? '');
-        const parts = text.split(/(\$\$[\s\S]+?\$\$|\$[^$\n]+?\$)/g);
-        return parts
-          .map((part) => {
-            if (part.startsWith('$')) {
-              return esc(part);
-            }
-            let safe = esc(part);
-            safe = safe.replace(/\^\{([^}]+)\}/g, '<sup>$1</sup>');
-            safe = safe.replace(/\^([a-zA-Z0-9+-]+)/g, '<sup>$1</sup>');
-            safe = safe.replace(/_\{([^}]+)\}/g, '<sub>$1</sub>');
-            safe = safe.replace(/_([a-zA-Z0-9]+)/g, '<sub>$1</sub>');
-            return safe;
-          })
-          .join('');
-      };
+      // Chuyển ^, _, chỉ số Unicode và công thức hóa học (SO2 -> SO₂) thành <sup>/<sub>
+      const formatMathHtml = formatChemAndMathHtml;
 
       const questionsHtml = (paper.questions || [])
         .map((q) => {
@@ -1414,7 +1399,7 @@ export const ExamsAndShuffle = () => {
                                 </span>
                               </div>
                               <p className="text-sm font-medium text-slate-800 whitespace-pre-line">
-                                {q?.NoiDung}
+                                <RichText text={q?.NoiDung} />
                               </p>
                               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
                                 {sortedOpts.map((opt, idx) => (
@@ -1426,7 +1411,7 @@ export const ExamsAndShuffle = () => {
                                       }`}
                                   >
                                     <span className="font-bold">{OPTION_LABELS[idx] || idx + 1}.</span>
-                                    <span className="flex-1">{opt.NoiDungLuaChon}</span>
+                                    <span className="flex-1"><RichText text={opt.NoiDungLuaChon} /></span>
                                     {opt.LaDapAnDung && <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />}
                                   </div>
                                 ))}
@@ -1768,7 +1753,7 @@ export const ExamsAndShuffle = () => {
                                     {lv.label}
                                   </span>
                                 </div>
-                                <p className="text-xs sm:text-sm text-slate-800 line-clamp-2">{q.NoiDung}</p>
+                                <p className="text-xs sm:text-sm text-slate-800 line-clamp-2"><RichText text={q.NoiDung} /></p>
                               </div>
                             </label>
                           );

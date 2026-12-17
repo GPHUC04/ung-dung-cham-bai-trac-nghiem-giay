@@ -17,6 +17,7 @@ import {
   Calendar,
 } from 'lucide-react';
 import { Header } from '../components/Header';
+import { RichText } from '../components/RichText';
 import { thongkeApi } from '../api/thongkeApi';
 import { useAcademicTerm } from '../context/AcademicTermContext';
 
@@ -876,7 +877,7 @@ export const Reports = () => {
                             </td>
                             <td className="py-3 px-4 align-middle">
                               <p className="text-slate-800 text-xs sm:text-sm line-clamp-2" title={item.NoiDungCauHoi}>
-                                {item.NoiDungCauHoi}
+                                <RichText text={item.NoiDungCauHoi} />
                               </p>
                             </td>
                             <td className="py-3 px-3 text-center font-mono text-xs text-slate-700 align-middle whitespace-nowrap">

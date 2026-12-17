@@ -12,6 +12,7 @@ import {
 import { danhmucApi, nganHangApi } from '../api/nganHangApi';
 import { dethiApi } from '../api/dethiApi';
 import { ComboSelect } from './ComboSelect';
+import { RichText } from './RichText';
 
 const DETECT_SOURCE_LABELS = {
   color: 'Tô màu chữ',
@@ -371,7 +372,7 @@ export const QuestionImportModal = ({
                       </div>
                     </div>
 
-                    <p className="text-sm font-medium text-slate-900">{q.NoiDung}</p>
+                    <p className="text-sm font-medium text-slate-900"><RichText text={q.NoiDung} /></p>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       {q.lua_chon.map((opt, optIdx) => {
@@ -397,7 +398,7 @@ export const QuestionImportModal = ({
                             >
                               {letter}
                             </span>
-                            <span className="flex-1 line-clamp-2">{opt}</span>
+                            <span className="flex-1 line-clamp-2"><RichText text={opt} /></span>
                             {isSelected && <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />}
                           </button>
                         );

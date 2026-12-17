@@ -65,6 +65,29 @@ def _extract_run_fmt(run) -> CharFmt:
     return CharFmt(bold=bold, underline=underline, color=color, highlight=highlight)
 
 
+_SUBSCRIPT_MAP = str.maketrans("0123456789+-=()", "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎")
+_SUPERSCRIPT_MAP = str.maketrans("0123456789+-=()", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾")
+
+
+def _get_run_vert_align(run) -> str:
+    """Trả về 'subscript', 'superscript', hoặc '' từ thuộc tính font hoặc XML w:vertAlign."""
+    try:
+        if run.font.subscript:
+            return "subscript"
+        if run.font.superscript:
+            return "superscript"
+    except Exception:
+        pass
+    rPr = run._element.find(qn("w:rPr"))
+    if rPr is not None:
+        va = rPr.find(qn("w:vertAlign"))
+        if va is not None:
+            val = (va.get(qn("w:val")) or "").lower()
+            if val in ("subscript", "superscript"):
+                return val
+    return ""
+
+
 def _extract_paragraph_lines(paragraph) -> List[Tuple[str, List[CharFmt]]]:
     """Trả về danh sách các dòng (text, list CharFmt từng ký tự) trong 1 paragraph."""
     full_text_parts: List[str] = []
@@ -74,6 +97,11 @@ def _extract_paragraph_lines(paragraph) -> List[Tuple[str, List[CharFmt]]]:
         txt = run.text or ""
         if not txt:
             continue
+        vert = _get_run_vert_align(run)
+        if vert == "subscript":
+            txt = txt.translate(_SUBSCRIPT_MAP)
+        elif vert == "superscript":
+            txt = txt.translate(_SUPERSCRIPT_MAP)
         fmt = _extract_run_fmt(run)
         for ch in txt:
             full_text_parts.append(ch)
