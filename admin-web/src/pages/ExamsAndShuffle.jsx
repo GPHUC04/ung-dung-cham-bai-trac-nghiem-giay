@@ -90,6 +90,7 @@ export const ExamsAndShuffle = () => {
   const [bankQuestions, setBankQuestions] = useState([]);
   const [bankTopics, setBankTopics] = useState([]);
   const [bankTopicFilter, setBankTopicFilter] = useState('');
+  const [scopeTopicIds, setScopeTopicIds] = useState([]);
   const [bankLevelFilter, setBankLevelFilter] = useState('');
   const [bankSearch, setBankSearch] = useState('');
   const [selectedQuestionIds, setSelectedQuestionIds] = useState([]);
@@ -435,12 +436,14 @@ export const ExamsAndShuffle = () => {
   const filteredBankQuestions = useMemo(() => {
     const q = bankSearch.trim().toLowerCase();
     return bankQuestions.filter((item) => {
+      const matchScope =
+        scopeTopicIds.length === 0 || scopeTopicIds.includes(String(item.MaChuDe));
       const matchTopic = !bankTopicFilter || String(item.MaChuDe) === String(bankTopicFilter);
       const matchLevel = !bankLevelFilter || item.MucDoNhanThuc === bankLevelFilter;
       const matchText = !q || item.NoiDung?.toLowerCase().includes(q);
-      return matchTopic && matchLevel && matchText;
+      return matchScope && matchTopic && matchLevel && matchText;
     });
-  }, [bankQuestions, bankTopicFilter, bankLevelFilter, bankSearch]);
+  }, [bankQuestions, scopeTopicIds, bankTopicFilter, bankLevelFilter, bankSearch]);
 
   const bankStatsByLevel = useMemo(() => {
     const counts = { NHAN_BIET: 0, THONG_HIEU: 0, VAN_DUNG: 0, VAN_DUNG_CAO: 0 };
@@ -459,9 +462,12 @@ export const ExamsAndShuffle = () => {
   };
 
   const handleAutoPickQuestions = () => {
-    const pool = bankTopicFilter
-      ? bankQuestions.filter((q) => String(q.MaChuDe) === String(bankTopicFilter))
-      : bankQuestions;
+    const pool = bankQuestions.filter((q) => {
+      const matchScope =
+        scopeTopicIds.length === 0 || scopeTopicIds.includes(String(q.MaChuDe));
+      const matchTopic = !bankTopicFilter || String(q.MaChuDe) === String(bankTopicFilter);
+      return matchScope && matchTopic;
+    });
 
     const picked = [];
     const warnings = [];
@@ -1722,6 +1728,50 @@ export const ExamsAndShuffle = () => {
                         />
                       </div>
                     </div>
+
+                    {/* Phạm vi Chương đã học (tick nhiều chương cho đề giữa kỳ / cuối kỳ) */}
+                    {bankTopics.length > 0 && (
+                      <div className="p-3 rounded-xl bg-indigo-50/60 border border-indigo-200/80 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-indigo-900">
+                            Phạm vi Chương đã học ({scopeTopicIds.length === 0 ? 'Tất cả chương' : `Đã chọn ${scopeTopicIds.length} chương`})
+                          </span>
+                          {scopeTopicIds.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setScopeTopicIds([])}
+                              className="text-[11px] font-semibold text-indigo-700 hover:underline"
+                            >
+                              Bỏ giới hạn (lấy tất cả)
+                            </button>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {bankTopics.map((t) => {
+                            const tid = String(t.MaChuDe);
+                            const active = scopeTopicIds.includes(tid);
+                            return (
+                              <button
+                                key={t.MaChuDe}
+                                type="button"
+                                onClick={() =>
+                                  setScopeTopicIds((prev) =>
+                                    prev.includes(tid) ? prev.filter((x) => x !== tid) : [...prev, tid]
+                                  )
+                                }
+                                className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors ${
+                                  active
+                                    ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
+                                    : 'bg-white text-slate-700 border-slate-200 hover:border-indigo-300'
+                                }`}
+                              >
+                                {active ? '✓ ' : ''}{t.TenChuDe}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
 
                     <div className="border border-slate-200 rounded-xl divide-y divide-slate-100 max-h-60 overflow-y-auto">
                       {isLoadingBank ? (

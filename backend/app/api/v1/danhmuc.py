@@ -12,12 +12,17 @@ Endpoints:
 - PUT  /danhmuc/chu-de/{id}   — [Admin] Đổi tên chủ đề
 - DELETE /danhmuc/chu-de/{id} — [Admin] Xóa chủ đề (chặn nếu còn bài con / câu hỏi)
 """
+import io
+import re
 from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
+import openpyxl
+from docx import Document as DocxDocumentReader
 
 from app.core.database import get_db
 from app.api.v1.deps import get_current_user, get_optional_current_user, require_giao_vien, require_quan_tri
@@ -527,3 +532,161 @@ def delete_chu_de(
     db.delete(cd)
     _ghi_nhat_ky(db, user, "XOA_CHU_DE", f"ChuDe#{ma_cd}: {ten}")
     db.commit()
+
+
+# ============================================================
+# IMPORT PHÂN PHỐI CHƯƠNG TRÌNH (PPCT) CÁ NHÂN CHO GIÁO VIÊN
+# ============================================================
+
+def _extract_chapters_from_excel(raw_bytes: bytes) -> List[str]:
+    wb = openpyxl.load_workbook(io.BytesIO(raw_bytes), data_only=True)
+    ws = wb.active
+    if ws is None:
+        return []
+    chapters: List[str] = []
+    header_keywords = {"stt", "chương", "chuong", "tên chương", "ten chuong", "bài học", "nội dung", "chủ đề", "tiết"}
+    for row in ws.iter_rows(values_only=True):
+        cells = [str(c).strip() for c in row if c is not None and str(c).strip()]
+        if not cells:
+            continue
+        # Bỏ qua cột STT thuần số ở đầu dòng
+        candidate = cells[1] if (len(cells) >= 2 and cells[0].isdigit()) else cells[0]
+        if candidate.lower() in header_keywords:
+            continue
+        if len(candidate) >= 2:
+            chapters.append(candidate[:100])
+    return chapters
+
+
+def _extract_chapters_from_docx(raw_bytes: bytes) -> List[str]:
+    doc = DocxDocumentReader(io.BytesIO(raw_bytes))
+    lines: List[str] = []
+    for p in doc.paragraphs:
+        txt = " ".join((p.text or "").split())
+        if len(txt) >= 2:
+            lines.append(txt)
+    for tbl in doc.tables:
+        for row in tbl.rows:
+            row_cells = [" ".join((c.text or "").split()) for c in row.cells]
+            non_empty = [c for c in row_cells if c]
+            if not non_empty:
+                continue
+            cand = non_empty[1] if (len(non_empty) >= 2 and non_empty[0].isdigit()) else non_empty[0]
+            if len(cand) >= 2:
+                lines.append(cand)
+
+    # Ưu tiên lọc các dòng có tiền tố Chương / Phần / Chủ đề / Bài; nếu không có thì lấy tất cả dòng hợp lệ
+    pattern = re.compile(r"^(chương|chuong|chủ đề|chu de|phần|phan|bài|bai|unit|topic)\b", re.IGNORECASE)
+    matched = [ln[:100] for ln in lines if pattern.match(ln)]
+    if matched:
+        return matched
+    skip_kw = {"stt", "phân phối chương trình", "tên chương", "nội dung", "ghi chú", "tiết"}
+    return [ln[:100] for ln in lines if ln.lower() not in skip_kw]
+
+
+@router.get("/chu-de/mau-ppct", summary="Tải file Excel mẫu Phân phối chương trình (PPCT)")
+def download_mau_ppct(user: NguoiDung = Depends(require_giao_vien)):
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    assert ws is not None
+    ws.title = "PPCT"
+    ws.append(["STT", "Tên Chương / Chủ đề"])
+    ws.append([1, "Chương 1: Mệnh đề và Tập hợp"])
+    ws.append([2, "Chương 2: Bất phương trình bậc nhất hai ẩn"])
+    ws.append([3, "Chương 3: Hệ thức lượng trong tam giác"])
+    ws.append([4, "Chương 4: Vectơ"])
+    ws.column_dimensions["A"].width = 8
+    ws.column_dimensions["B"].width = 50
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    return StreamingResponse(
+        buf,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="Mau_Phan_Phoi_Chuong_Trinh.xlsx"'},
+    )
+
+
+@router.post("/chu-de/import-ppct", summary="Import Phân phối chương trình (Excel/Word/Text) vào Chương học cá nhân")
+async def import_ppct_chu_de(
+    ten_mon_hoc: Optional[str] = Form(None),
+    ma_danh_muc: Optional[int] = Form(None),
+    danh_sach_text: Optional[str] = Form(None),
+    file: Optional[UploadFile] = File(None),
+    db: Session = Depends(get_db),
+    user: NguoiDung = Depends(require_giao_vien),
+):
+    mon = resolve_danh_muc(
+        db, user, LoaiDanhMucEnum.MON_HOC,
+        ma_dm=ma_danh_muc, ten_dm=ten_mon_hoc,
+    )
+
+    raw_chapters: List[str] = []
+    if file is not None and file.filename:
+        content = await file.read()
+        fname = file.filename.lower()
+        if fname.endswith(".xlsx") or fname.endswith(".xlsm"):
+            raw_chapters = _extract_chapters_from_excel(content)
+        elif fname.endswith(".docx"):
+            raw_chapters = _extract_chapters_from_docx(content)
+        else:
+            # TXT / CSV
+            text_decoded = content.decode("utf-8", errors="ignore")
+            raw_chapters = [ln.strip()[:100] for ln in text_decoded.splitlines() if ln.strip()]
+    elif danh_sach_text:
+        raw_chapters = [ln.strip()[:100] for ln in danh_sach_text.splitlines() if ln.strip()]
+    else:
+        raise HTTPException(status_code=400, detail="Vui lòng tải lên tệp PPCT (.xlsx, .docx) hoặc nhập danh sách chương.")
+
+    # Khử trùng lặp giữ nguyên thứ tự
+    seen = set()
+    unique_chapters: List[str] = []
+    for ch in raw_chapters:
+        norm = " ".join(ch.split())
+        if not norm or norm.lower() in seen:
+            continue
+        seen.add(norm.lower())
+        unique_chapters.append(norm)
+
+    if not unique_chapters:
+        raise HTTPException(status_code=400, detail="Không tìm thấy tên chương/chủ đề hợp lệ trong dữ liệu đã nhập.")
+
+    existing = (
+        db.query(ChuDe)
+        .filter(
+            ChuDe.MaDanhMuc == mon.MaDanhMuc,
+            or_(ChuDe.MaNguoiDung.is_(None), ChuDe.MaNguoiDung == user.MaNguoiDung),
+        )
+        .all()
+    )
+    existing_names = {" ".join(c.TenChuDe.split()).lower() for c in existing}
+
+    owner_id = None if user.VaiTro == VaiTroEnum.QUAN_TRI else user.MaNguoiDung
+    added = []
+    skipped = 0
+    for ch_name in unique_chapters:
+        if ch_name.lower() in existing_names:
+            skipped += 1
+            continue
+        cd = ChuDe(
+            TenChuDe=ch_name,
+            MaDanhMuc=mon.MaDanhMuc,
+            MaChuDeCha=None,
+            MaNguoiDung=owner_id,
+        )
+        db.add(cd)
+        db.flush()
+        added.append({"MaChuDe": cd.MaChuDe, "TenChuDe": cd.TenChuDe})
+        existing_names.add(ch_name.lower())
+
+    _ghi_nhat_ky(db, user, "IMPORT_PPCT", f"{mon.TenDanhMuc}: +{len(added)} chương")
+    db.commit()
+
+    return {
+        "message": f"Đã import {len(added)} chương mới cho môn {mon.TenDanhMuc}" + (f" (bỏ qua {skipped} chương đã có)." if skipped else "."),
+        "MaDanhMuc": mon.MaDanhMuc,
+        "TenMonHoc": mon.TenDanhMuc,
+        "added_count": len(added),
+        "skipped_count": skipped,
+        "added": added,
+    }

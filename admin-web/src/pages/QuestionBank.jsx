@@ -6,11 +6,13 @@ import {
   Check,
   Plus,
   Upload,
+  BookOpen,
 } from 'lucide-react';
 import { Header } from '../components/Header';
 import { QuestionCard } from '../components/QuestionCard';
 import { QuestionFormModal } from '../components/QuestionFormModal';
 import { QuestionImportModal } from '../components/QuestionImportModal';
+import { ImportPpctModal } from '../components/ImportPpctModal';
 import { nganHangApi, danhmucApi } from '../api/nganHangApi';
 import { useAuth } from '../context/AuthContext';
 
@@ -39,6 +41,8 @@ export const QuestionBank = () => {
 
   // Modal Import File Word/Excel/TXT (GV-13)
   const [isImportOpen, setIsImportOpen] = useState(false);
+  // Modal Import Phân phối chương trình (PPCT)
+  const [isPpctOpen, setIsPpctOpen] = useState(false);
 
   useEffect(() => {
     fetchInitialCategories();
@@ -173,6 +177,13 @@ export const QuestionBank = () => {
 
             <div className="flex flex-wrap items-center gap-2 self-end sm:self-auto">
               <button
+                onClick={() => setIsPpctOpen(true)}
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-xl transition-colors active:scale-95"
+              >
+                <BookOpen className="w-4 h-4" />
+                <span>Import Phân phối CT</span>
+              </button>
+              <button
                 onClick={() => setIsImportOpen(true)}
                 className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-xl transition-colors active:scale-95"
               >
@@ -197,8 +208,8 @@ export const QuestionBank = () => {
             </div>
           </div>
 
-          {/* Bộ lọc Môn học, Mức độ nhận thức */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {/* Bộ lọc Môn học, Chương / Chủ đề, Mức độ nhận thức */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
                 Môn học
@@ -212,6 +223,25 @@ export const QuestionBank = () => {
                 {subjects.map((sub) => (
                   <option key={sub.MaDanhMuc} value={sub.MaDanhMuc}>
                     {sub.TenDanhMuc}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                Chương / Chủ đề (PPCT)
+              </label>
+              <select
+                value={selectedTopic}
+                onChange={(e) => setSelectedTopic(e.target.value)}
+                disabled={!selectedSubject}
+                className="w-full px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-60"
+              >
+                <option value="">{selectedSubject ? '-- Tất cả chương --' : 'Chọn môn học trước'}</option>
+                {topics.map((t) => (
+                  <option key={t.MaChuDe} value={t.MaChuDe}>
+                    {t.TenChuDe}
                   </option>
                 ))}
               </select>
@@ -299,6 +329,20 @@ export const QuestionBank = () => {
           await fetchQuestions();
         }}
         onClose={() => setIsImportOpen(false)}
+      />
+
+      <ImportPpctModal
+        isOpen={isPpctOpen}
+        subjects={subjects}
+        defaultSubjectId={selectedSubject}
+        onImported={async (res) => {
+          await fetchInitialCategories();
+          if (res?.MaDanhMuc) {
+            await handleSelectSubject(String(res.MaDanhMuc));
+          }
+          showToast(res?.message || 'Đã import Phân phối chương trình thành công!');
+        }}
+        onClose={() => setIsPpctOpen(false)}
       />
     </div>
   );

@@ -104,5 +104,20 @@ export const danhmucApi = {
   deleteChuDe: (id) => {
     return axiosClient.delete(`/danhmuc/chu-de/${id}`);
   },
+
+  downloadMauPpct: async () => {
+    return axiosClient.get('/danhmuc/chu-de/mau-ppct', { responseType: 'blob' });
+  },
+
+  importPpct: ({ ma_danh_muc, ten_mon_hoc, danh_sach_text, file }) => {
+    const formData = new FormData();
+    if (ma_danh_muc) formData.append('ma_danh_muc', ma_danh_muc);
+    if (ten_mon_hoc) formData.append('ten_mon_hoc', ten_mon_hoc);
+    if (danh_sach_text) formData.append('danh_sach_text', danh_sach_text);
+    if (file) formData.append('file', file);
+    return axiosClient.post('/danhmuc/chu-de/import-ppct', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+  },
 };
 
