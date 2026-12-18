@@ -181,7 +181,7 @@ def test_danhmuc(auth_tokens):
     assert len(res.json()) > 0
 
     # Giáo viên được phép xem cây chương trình bài học & thêm/sửa/xóa chương/bài
-    mon_res = client.get("/api/v1/danhmuc/?loai=MON_HOC")
+    mon_res = client.get("/api/v1/danhmuc/?loai=MON_HOC", headers=auth_tokens["gv"])
     mon_id = mon_res.json()[0]["MaDanhMuc"]
     tree_res = client.get(f"/api/v1/danhmuc/chu-de/cay?ma_mon_hoc={mon_id}", headers=auth_tokens["gv"])
     assert tree_res.status_code == 200
@@ -209,13 +209,13 @@ def test_danhmuc(auth_tokens):
     qt_res = client.get("/api/v1/danhmuc/quan-tri?loai=MON_HOC", headers=auth_tokens["gv"])
     assert qt_res.status_code == 200
 
-    # Giáo viên KHÔNG được sửa danh mục mặc định hệ thống (MaNguoiDung = None)
-    gv_edit_default = client.put(
+    # Giáo viên được phép sửa danh mục cá nhân của chính mình
+    gv_edit_own = client.put(
         f"/api/v1/danhmuc/{mon_id}",
         headers=auth_tokens["gv"],
-        json={"TenDanhMuc": "Sửa bậy mặc định"},
+        json={"TenDanhMuc": "Môn Toán"},
     )
-    assert gv_edit_default.status_code == 403
+    assert gv_edit_own.status_code == 200
 
     # Giáo viên ĐƯỢC phép tạo, sửa, xóa danh mục cá nhân theo chuyên môn riêng
     gv_create_dm = client.post(

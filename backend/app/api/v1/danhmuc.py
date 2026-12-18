@@ -134,15 +134,10 @@ def _kiem_tra_trung_ten(
 
 
 def _loc_pham_vi_danh_muc(query, user: Optional[NguoiDung]):
-    """Lọc danh mục: Mặc định hệ thống (MaNguoiDung IS NULL) + Danh mục cá nhân của user."""
+    """Lọc danh mục: Giáo viên chỉ thấy danh mục cá nhân do chính mình tạo/import."""
     if user is None or user.VaiTro == VaiTroEnum.QUAN_TRI:
         return query.filter(DanhMucChung.MaNguoiDung.is_(None))
-    return query.filter(
-        or_(
-            DanhMucChung.MaNguoiDung.is_(None),
-            DanhMucChung.MaNguoiDung == user.MaNguoiDung,
-        )
-    )
+    return query.filter(DanhMucChung.MaNguoiDung == user.MaNguoiDung)
 
 
 def _kiem_tra_quyen_sua_danh_muc(dm: DanhMucChung, user: NguoiDung):
@@ -377,9 +372,7 @@ def get_chu_de(
     if user is None or user.VaiTro == VaiTroEnum.QUAN_TRI:
         query = query.filter(ChuDe.MaNguoiDung.is_(None))
     else:
-        query = query.filter(
-            or_(ChuDe.MaNguoiDung.is_(None), ChuDe.MaNguoiDung == user.MaNguoiDung)
-        )
+        query = query.filter(ChuDe.MaNguoiDung == user.MaNguoiDung)
     if ma_mon_hoc:
         query = query.filter(ChuDe.MaDanhMuc == ma_mon_hoc)
     if only_roots:
@@ -655,7 +648,7 @@ async def import_ppct_chu_de(
         db.query(ChuDe)
         .filter(
             ChuDe.MaDanhMuc == mon.MaDanhMuc,
-            or_(ChuDe.MaNguoiDung.is_(None), ChuDe.MaNguoiDung == user.MaNguoiDung),
+            ChuDe.MaNguoiDung == user.MaNguoiDung,
         )
         .all()
     )
