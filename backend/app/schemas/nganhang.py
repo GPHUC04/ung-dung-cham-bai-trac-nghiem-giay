@@ -54,6 +54,8 @@ class CauHoiCreate(BaseModel):
     MaDanhMuc: Optional[int] = Field(None, description="Mã môn học nếu bỏ trống MaChuDe")
     TenMonHoc: Optional[str] = Field(None, description="Hoặc nhập tên môn học trực tiếp")
     TenChuDe: Optional[str] = Field(None, description="Tên chủ đề tùy chọn (mặc định 'Tổng hợp')")
+    MaKhoiLop: Optional[int] = Field(None, description="Mã khối lớp (KHOI_LOP, tùy chọn)")
+    TenKhoiLop: Optional[str] = Field(None, description="Hoặc nhập tên khối lớp (VD: Khối 10)")
     MucDoNhanThuc: MucDoNhanThucEnum = Field(MucDoNhanThucEnum.NHAN_BIET, description="Nhận biết, Thông hiểu, Vận dụng, Vận dụng cao")
     lua_chon: List[LuaChonCreate] = Field(..., min_length=2, description="Danh sách phương án lựa chọn")
     tu_khoa: Optional[List[str]] = Field(default=[], description="Danh sách tên từ khóa (tags)")
@@ -64,6 +66,8 @@ class CauHoiCreate(BaseModel):
 class CauHoiUpdate(BaseModel):
     NoiDung: Optional[str] = None
     MaChuDe: Optional[int] = None
+    MaKhoiLop: Optional[int] = None
+    TenKhoiLop: Optional[str] = None
     MucDoNhanThuc: Optional[MucDoNhanThucEnum] = None
     lua_chon: Optional[List[LuaChonCreate]] = None
     tu_khoa: Optional[List[str]] = None
@@ -91,6 +95,8 @@ class CauHoiResponse(BaseModel):
     tu_khoa: List[str] = []
     ten_chu_de: Optional[str] = None
     ma_mon_hoc: Optional[int] = None
+    MaKhoiLop: Optional[int] = None
+    ten_khoi_lop: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -108,4 +114,6 @@ class CauHoiImportBatchRequest(BaseModel):
     MaDanhMuc: Optional[int] = None
     TenMonHoc: Optional[str] = None
     TenChuDe: Optional[str] = None
+    MaKhoiLop: Optional[int] = None
+    TenKhoiLop: Optional[str] = None
     questions: List[CauHoiImportItem] = Field(..., min_length=1)

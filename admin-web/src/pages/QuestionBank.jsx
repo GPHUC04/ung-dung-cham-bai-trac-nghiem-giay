@@ -20,9 +20,11 @@ export const QuestionBank = () => {
   const { user } = useAuth();
   const [questions, setQuestions] = useState([]);
   const [subjects, setSubjects] = useState([]);
+  const [grades, setGrades] = useState([]);
   const [topics, setTopics] = useState([]);
 
   // Bộ lọc cá nhân
+  const [selectedGrade, setSelectedGrade] = useState('');
   const [selectedSubject, setSelectedSubject] = useState('');
   const [selectedTopic, setSelectedTopic] = useState('');
   const [selectedLevel, setSelectedLevel] = useState('');
@@ -50,18 +52,22 @@ export const QuestionBank = () => {
 
   useEffect(() => {
     fetchQuestions();
-  }, [selectedSubject, selectedTopic, selectedLevel]);
+  }, [selectedGrade, selectedSubject, selectedTopic, selectedLevel]);
 
   const fetchInitialCategories = async () => {
     try {
-      const dmRes = await danhmucApi.getMonHoc();
+      const [dmRes, klRes] = await Promise.all([
+        danhmucApi.getMonHoc(),
+        danhmucApi.getKhoiLop(),
+      ]);
       setSubjects(dmRes || []);
+      setGrades(klRes || []);
     } catch (err) {
       console.error('Lỗi nạp danh mục môn học:', err);
     }
   };
 
-  const handleSelectSubject = async (subjectId) => {
+  const handleSelectSubject = async (subjectId, gradeIdOverride = selectedGrade) => {
     setSelectedSubject(subjectId);
     setSelectedTopic('');
     if (!subjectId) {
@@ -69,7 +75,10 @@ export const QuestionBank = () => {
       return;
     }
     try {
-      const chuDeRes = await danhmucApi.getChuDe({ ma_mon_hoc: subjectId });
+      const chuDeRes = await danhmucApi.getChuDe({
+        ma_mon_hoc: subjectId,
+        ...(gradeIdOverride ? { ma_khoi_lop: gradeIdOverride } : {}),
+      });
       setTopics(chuDeRes || []);
     } catch (err) {
       console.error('Lỗi nạp chủ đề:', err);
@@ -82,6 +91,7 @@ export const QuestionBank = () => {
       setError('');
 
       const params = {};
+      if (selectedGrade) params.ma_khoi_lop = selectedGrade;
       if (selectedSubject) params.ma_mon_hoc = selectedSubject;
       if (selectedTopic) params.ma_chu_de = selectedTopic;
       if (selectedLevel) params.muc_do = selectedLevel;
@@ -208,8 +218,32 @@ export const QuestionBank = () => {
             </div>
           </div>
 
-          {/* Bộ lọc Môn học, Chương / Chủ đề, Mức độ nhận thức */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {/* Bộ lọc Khối lớp, Môn học, Chương / Chủ đề, Mức độ nhận thức */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                Khối lớp
+              </label>
+              <select
+                value={selectedGrade}
+                onChange={(e) => {
+                  const nextGrade = e.target.value;
+                  setSelectedGrade(nextGrade);
+                  if (selectedSubject) {
+                    handleSelectSubject(selectedSubject, nextGrade);
+                  }
+                }}
+                className="w-full px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 font-medium"
+              >
+                <option value="">-- Tất cả khối --</option>
+                {grades.map((g) => (
+                  <option key={g.MaDanhMuc} value={g.MaDanhMuc}>
+                    {g.TenDanhMuc}
+                  </option>
+                ))}
+              </select>
+            </div>
+
             <div>
               <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
                 Môn học
@@ -311,7 +345,9 @@ export const QuestionBank = () => {
         isOpen={formModal.isOpen}
         question={formModal.question}
         subjects={subjects}
+        grades={grades}
         defaultSubjectId={selectedSubject}
+        defaultGradeId={selectedGrade}
         defaultTopicId={selectedTopic}
         isLoading={formModal.isLoading}
         onSubmit={handleSaveQuestion}
@@ -321,7 +357,9 @@ export const QuestionBank = () => {
       <QuestionImportModal
         isOpen={isImportOpen}
         subjects={subjects}
+        grades={grades}
         defaultSubjectId={selectedSubject}
+        defaultGradeId={selectedGrade}
         defaultTopicId={selectedTopic}
         onSuccess={async (count) => {
           setIsImportOpen(false);
@@ -334,11 +372,15 @@ export const QuestionBank = () => {
       <ImportPpctModal
         isOpen={isPpctOpen}
         subjects={subjects}
+        grades={grades}
         defaultSubjectId={selectedSubject}
+        defaultGradeId={selectedGrade}
         onImported={async (res) => {
           await fetchInitialCategories();
+          const nextGrade = res?.MaKhoiLop ? String(res.MaKhoiLop) : selectedGrade;
+          if (res?.MaKhoiLop) setSelectedGrade(nextGrade);
           if (res?.MaDanhMuc) {
-            await handleSelectSubject(String(res.MaDanhMuc));
+            await handleSelectSubject(String(res.MaDanhMuc), nextGrade);
           }
           showToast(res?.message || 'Đã import Phân phối chương trình thành công!');
         }}

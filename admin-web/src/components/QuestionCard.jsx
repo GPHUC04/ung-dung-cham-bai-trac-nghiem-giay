@@ -46,11 +46,20 @@ export const QuestionCard = ({
           </span>
         </div>
 
-        {/* 2. Chủ đề & Nội dung câu hỏi */}
-        {question.ten_chu_de && (
-          <div className="mt-2.5 flex items-center gap-1.5 text-xs text-slate-500">
-            <FolderOpen className="w-3.5 h-3.5 text-slate-400" />
-            <span>{question.ten_chu_de}</span>
+        {/* 2. Khối lớp, Chủ đề & Nội dung câu hỏi */}
+        {(question.ten_khoi_lop || question.ten_chu_de) && (
+          <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+            {question.ten_khoi_lop && (
+              <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200 font-semibold text-[11px]">
+                {question.ten_khoi_lop}
+              </span>
+            )}
+            {question.ten_chu_de && (
+              <span className="inline-flex items-center gap-1.5">
+                <FolderOpen className="w-3.5 h-3.5 text-slate-400" />
+                <span>{question.ten_chu_de}</span>
+              </span>
+            )}
           </div>
         )}
 

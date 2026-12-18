@@ -62,7 +62,10 @@ class DanhMucChung(Base):
     # Relationships (mỗi quan hệ chỉ có nghĩa với một loại danh mục)
     lop_hoc: Mapped[list[Lop]] = relationship(back_populates="khoi_lop")    # KHOI_LOP
     de_thi: Mapped[list[DeThi]] = relationship(back_populates="mon_hoc")    # MON_HOC
-    chu_de: Mapped[list[ChuDe]] = relationship(back_populates="mon_hoc")    # MON_HOC
+    chu_de: Mapped[list[ChuDe]] = relationship(
+        back_populates="mon_hoc",
+        foreign_keys="ChuDe.MaDanhMuc",
+    )    # MON_HOC
 
     def __repr__(self) -> str:
         return f"<DanhMucChung [{self.LoaiDanhMuc}] {self.TenDanhMuc}>"

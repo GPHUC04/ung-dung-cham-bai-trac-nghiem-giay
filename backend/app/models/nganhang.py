@@ -104,6 +104,12 @@ class ChuDe(Base):
         nullable=False,
     )
 
+    MaKhoiLop: Mapped[int | None] = mapped_column(
+        ForeignKey("DanhMucChung.MaDanhMuc", ondelete="SET NULL"),
+        nullable=True,
+        comment="Khối lớp áp dụng PPCT (DanhMucChung KHOI_LOP, tùy chọn)",
+    )
+
     MaNguoiDung: Mapped[int | None] = mapped_column(
         ForeignKey("NguoiDung.MaNguoiDung", ondelete="CASCADE"),
         nullable=True,
@@ -126,6 +132,7 @@ class ChuDe(Base):
     mon_hoc: Mapped[DanhMucChung] = relationship(
         "DanhMucChung",
         back_populates="chu_de",
+        foreign_keys=[MaDanhMuc],
     )
 
     # Các câu hỏi thuộc chủ đề
@@ -162,6 +169,12 @@ class CauHoiNganHang(Base):
     MaChuDe: Mapped[int] = mapped_column(
         ForeignKey("ChuDe.MaChuDe", ondelete="RESTRICT"),
         nullable=False,
+    )
+
+    MaKhoiLop: Mapped[int | None] = mapped_column(
+        ForeignKey("DanhMucChung.MaDanhMuc", ondelete="SET NULL"),
+        nullable=True,
+        comment="Khối lớp (DanhMucChung KHOI_LOP, tùy chọn)",
     )
 
     MucDoNhanThuc: Mapped[MucDoNhanThucEnum] = mapped_column(

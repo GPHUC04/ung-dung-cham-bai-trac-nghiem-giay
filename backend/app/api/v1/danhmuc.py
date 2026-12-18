@@ -364,6 +364,7 @@ def delete_danh_muc(
 @router.get("/chu-de/", response_model=List[ChuDeResponse])
 def get_chu_de(
     ma_mon_hoc: Optional[int] = Query(None, description="Lọc theo mã môn học (DanhMucChung)"),
+    ma_khoi_lop: Optional[int] = Query(None, description="Lọc theo khối lớp (DanhMucChung KHOI_LOP)"),
     only_roots: bool = Query(False, description="Chỉ lấy các chủ đề gốc (Chương)"),
     db: Session = Depends(get_db),
     user: Optional[NguoiDung] = Depends(get_optional_current_user),
@@ -375,9 +376,25 @@ def get_chu_de(
         query = query.filter(ChuDe.MaNguoiDung == user.MaNguoiDung)
     if ma_mon_hoc:
         query = query.filter(ChuDe.MaDanhMuc == ma_mon_hoc)
+    if ma_khoi_lop:
+        query = query.filter(or_(ChuDe.MaKhoiLop == ma_khoi_lop, ChuDe.MaKhoiLop.is_(None)))
     if only_roots:
         query = query.filter(ChuDe.MaChuDeCha.is_(None))
-    return query.all()
+    items = query.all()
+    khoi_ids = {c.MaKhoiLop for c in items if c.MaKhoiLop}
+    khoi_map = {}
+    if khoi_ids:
+        khoi_map = {
+            k.MaDanhMuc: k.TenDanhMuc
+            for k in db.query(DanhMucChung).filter(DanhMucChung.MaDanhMuc.in_(khoi_ids)).all()
+        }
+    out = []
+    for c in items:
+        dto = ChuDeResponse.model_validate(c)
+        if c.MaKhoiLop:
+            dto.ten_khoi_lop = khoi_map.get(c.MaKhoiLop)
+        out.append(dto)
+    return out
 
 
 @router.get("/chu-de/cay", response_model=List[ChuDeCayNode])
@@ -443,10 +460,19 @@ def create_chu_de(
         if parent.MaDanhMuc != payload.MaDanhMuc:
             raise HTTPException(status_code=400, detail="Chương cha không thuộc môn học đã chọn.")
 
+    ma_khoi_lop = None
+    if payload.MaKhoiLop or (payload.TenKhoiLop and payload.TenKhoiLop.strip()):
+        khoi = resolve_danh_muc(
+            db, user, LoaiDanhMucEnum.KHOI_LOP,
+            ma_dm=payload.MaKhoiLop, ten_dm=payload.TenKhoiLop,
+        )
+        ma_khoi_lop = khoi.MaDanhMuc
+
     owner_id = None if user.VaiTro == VaiTroEnum.QUAN_TRI else user.MaNguoiDung
     cd = ChuDe(
         TenChuDe=ten,
         MaDanhMuc=payload.MaDanhMuc,
+        MaKhoiLop=ma_khoi_lop,
         MaChuDeCha=payload.MaChuDeCha,
         MaNguoiDung=owner_id,
     )
@@ -604,6 +630,8 @@ def download_mau_ppct(user: NguoiDung = Depends(require_giao_vien)):
 async def import_ppct_chu_de(
     ten_mon_hoc: Optional[str] = Form(None),
     ma_danh_muc: Optional[int] = Form(None),
+    ma_khoi_lop: Optional[int] = Form(None),
+    ten_khoi_lop: Optional[str] = Form(None),
     danh_sach_text: Optional[str] = Form(None),
     file: Optional[UploadFile] = File(None),
     db: Session = Depends(get_db),
@@ -613,6 +641,12 @@ async def import_ppct_chu_de(
         db, user, LoaiDanhMucEnum.MON_HOC,
         ma_dm=ma_danh_muc, ten_dm=ten_mon_hoc,
     )
+    resolved_khoi = None
+    if ma_khoi_lop or (ten_khoi_lop and ten_khoi_lop.strip()):
+        resolved_khoi = resolve_danh_muc(
+            db, user, LoaiDanhMucEnum.KHOI_LOP,
+            ma_dm=ma_khoi_lop, ten_dm=ten_khoi_lop,
+        )
 
     raw_chapters: List[str] = []
     if file is not None and file.filename:
@@ -644,14 +678,18 @@ async def import_ppct_chu_de(
     if not unique_chapters:
         raise HTTPException(status_code=400, detail="Không tìm thấy tên chương/chủ đề hợp lệ trong dữ liệu đã nhập.")
 
-    existing = (
+    existing_q = (
         db.query(ChuDe)
         .filter(
             ChuDe.MaDanhMuc == mon.MaDanhMuc,
             ChuDe.MaNguoiDung == user.MaNguoiDung,
         )
-        .all()
     )
+    if resolved_khoi:
+        existing_q = existing_q.filter(ChuDe.MaKhoiLop == resolved_khoi.MaDanhMuc)
+    else:
+        existing_q = existing_q.filter(ChuDe.MaKhoiLop.is_(None))
+    existing = existing_q.all()
     existing_names = {" ".join(c.TenChuDe.split()).lower() for c in existing}
 
     owner_id = None if user.VaiTro == VaiTroEnum.QUAN_TRI else user.MaNguoiDung
@@ -664,6 +702,7 @@ async def import_ppct_chu_de(
         cd = ChuDe(
             TenChuDe=ch_name,
             MaDanhMuc=mon.MaDanhMuc,
+            MaKhoiLop=resolved_khoi.MaDanhMuc if resolved_khoi else None,
             MaChuDeCha=None,
             MaNguoiDung=owner_id,
         )
@@ -672,13 +711,16 @@ async def import_ppct_chu_de(
         added.append({"MaChuDe": cd.MaChuDe, "TenChuDe": cd.TenChuDe})
         existing_names.add(ch_name.lower())
 
-    _ghi_nhat_ky(db, user, "IMPORT_PPCT", f"{mon.TenDanhMuc}: +{len(added)} chương")
+    khoi_label = f" ({resolved_khoi.TenDanhMuc})" if resolved_khoi else ""
+    _ghi_nhat_ky(db, user, "IMPORT_PPCT", f"{mon.TenDanhMuc}{khoi_label}: +{len(added)} chương")
     db.commit()
 
     return {
-        "message": f"Đã import {len(added)} chương mới cho môn {mon.TenDanhMuc}" + (f" (bỏ qua {skipped} chương đã có)." if skipped else "."),
+        "message": f"Đã import {len(added)} chương mới cho môn {mon.TenDanhMuc}{khoi_label}" + (f" (bỏ qua {skipped} chương đã có)." if skipped else "."),
         "MaDanhMuc": mon.MaDanhMuc,
         "TenMonHoc": mon.TenDanhMuc,
+        "MaKhoiLop": resolved_khoi.MaDanhMuc if resolved_khoi else None,
+        "TenKhoiLop": resolved_khoi.TenDanhMuc if resolved_khoi else None,
         "added_count": len(added),
         "skipped_count": skipped,
         "added": added,

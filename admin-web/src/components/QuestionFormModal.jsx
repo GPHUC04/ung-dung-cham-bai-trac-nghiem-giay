@@ -23,7 +23,9 @@ export const QuestionFormModal = ({
   isOpen,
   question, // null = Thêm mới, object = Chỉnh sửa
   subjects = [],
+  grades = [],
   defaultSubjectId = '',
+  defaultGradeId = '',
   defaultTopicId = '',
   isLoading = false,
   onSubmit,
@@ -33,6 +35,7 @@ export const QuestionFormModal = ({
 
   const [subjectId, setSubjectId] = useState('');
   const [subjectText, setSubjectText] = useState('');
+  const [gradeText, setGradeText] = useState('');
   const [topics, setTopics] = useState([]);
   const [topicId, setTopicId] = useState('');
   const [level, setLevel] = useState('NHAN_BIET');
@@ -69,6 +72,8 @@ export const QuestionFormModal = ({
       const matchedSub = subjects.find((s) => String(s.MaDanhMuc) === qSubId);
       setSubjectId(qSubId);
       setSubjectText(matchedSub?.TenDanhMuc || '');
+      const matchedGrade = grades.find((g) => String(g.MaDanhMuc) === String(question.MaKhoiLop));
+      setGradeText(question.ten_khoi_lop || matchedGrade?.TenDanhMuc || '');
       setTopicId(question.MaChuDe ? String(question.MaChuDe) : '');
       setLevel(question.MucDoNhanThuc || 'NHAN_BIET');
       setContent(question.NoiDung || '');
@@ -92,6 +97,8 @@ export const QuestionFormModal = ({
       const matchedSub = subjects.find((s) => String(s.MaDanhMuc) === String(initSub));
       setSubjectId(initSub);
       setSubjectText(matchedSub?.TenDanhMuc || '');
+      const matchedGrade = grades.find((g) => String(g.MaDanhMuc) === String(defaultGradeId));
+      setGradeText(matchedGrade?.TenDanhMuc || '');
       setTopicId(defaultTopicId || '');
       setLevel('NHAN_BIET');
       setContent('');
@@ -175,6 +182,9 @@ export const QuestionFormModal = ({
     const matchedSub = subjects.find(
       (s) => s.TenDanhMuc?.trim().toLowerCase() === subjectText.trim().toLowerCase()
     );
+    const matchedGrade = grades.find(
+      (g) => g.TenDanhMuc?.trim().toLowerCase() === gradeText.trim().toLowerCase()
+    );
     const payload = {
       NoiDung: content.trim(),
       ...(topicId
@@ -182,6 +192,11 @@ export const QuestionFormModal = ({
         : matchedSub
           ? { MaDanhMuc: Number(matchedSub.MaDanhMuc) }
           : { TenMonHoc: subjectText.trim() }),
+      ...(gradeText.trim()
+        ? matchedGrade
+          ? { MaKhoiLop: Number(matchedGrade.MaDanhMuc) }
+          : { TenKhoiLop: gradeText.trim() }
+        : {}),
       MucDoNhanThuc: level,
       lua_chon: cleanedOptions,
       tu_khoa: parsedTags,
@@ -245,8 +260,22 @@ export const QuestionFormModal = ({
             </div>
           )}
 
-          {/* Hàng 1: Môn học, Chủ đề, Mức độ nhận thức */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {/* Hàng 1: Khối lớp, Môn học, Chủ đề, Mức độ nhận thức */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Khối lớp (tùy chọn)
+              </label>
+              <ComboSelect
+                value={gradeText}
+                onChange={setGradeText}
+                options={grades.map((g) => g.TenDanhMuc)}
+                customLabel="+ Khối khác (Tự nhập...)"
+                placeholder="VD: Khối 10..."
+                className="w-full px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 Môn học <span className="text-rose-500">*</span>

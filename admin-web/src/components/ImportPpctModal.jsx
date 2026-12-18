@@ -11,9 +11,21 @@ import {
 import { danhmucApi } from '../api/nganHangApi';
 import { ComboSelect } from './ComboSelect';
 
-export const ImportPpctModal = ({ isOpen, subjects = [], defaultSubjectId = '', onImported, onClose }) => {
+export const ImportPpctModal = ({
+  isOpen,
+  subjects = [],
+  grades = [],
+  defaultSubjectId = '',
+  defaultGradeId = '',
+  onImported,
+  onClose,
+}) => {
   const [subjectName, setSubjectName] = useState(() => {
     const found = subjects.find((s) => String(s.MaDanhMuc) === String(defaultSubjectId));
+    return found ? found.TenDanhMuc : '';
+  });
+  const [gradeName, setGradeName] = useState(() => {
+    const found = grades.find((g) => String(g.MaDanhMuc) === String(defaultGradeId));
     return found ? found.TenDanhMuc : '';
   });
   const [inputMode, setInputMode] = useState('file'); // 'file' | 'text'
@@ -64,9 +76,14 @@ export const ImportPpctModal = ({ isOpen, subjects = [], defaultSubjectId = '', 
       const matched = subjects.find(
         (s) => s.TenDanhMuc.trim().toLowerCase() === subjectName.trim().toLowerCase()
       );
+      const matchedGrade = grades.find(
+        (g) => g.TenDanhMuc.trim().toLowerCase() === gradeName.trim().toLowerCase()
+      );
       const res = await danhmucApi.importPpct({
         ma_danh_muc: matched ? matched.MaDanhMuc : null,
         ten_mon_hoc: subjectName.trim(),
+        ma_khoi_lop: matchedGrade ? matchedGrade.MaDanhMuc : null,
+        ten_khoi_lop: gradeName.trim() || null,
         file: inputMode === 'file' ? file : null,
         danh_sach_text: inputMode === 'text' ? textList : null,
       });
@@ -104,16 +121,30 @@ export const ImportPpctModal = ({ isOpen, subjects = [], defaultSubjectId = '', 
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 space-y-4">
-          <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
-              Môn học <span className="text-rose-500">*</span>
-            </label>
-            <ComboSelect
-              value={subjectName}
-              onChange={setSubjectName}
-              options={subjects.map((s) => s.TenDanhMuc)}
-              placeholder="Chọn hoặc gõ tên môn (VD: Hóa học 10, Toán 10...)"
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+                Khối lớp (tùy chọn)
+              </label>
+              <ComboSelect
+                value={gradeName}
+                onChange={setGradeName}
+                options={grades.map((g) => g.TenDanhMuc)}
+                placeholder="VD: Khối 10, Khối 11..."
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+                Môn học <span className="text-rose-500">*</span>
+              </label>
+              <ComboSelect
+                value={subjectName}
+                onChange={setSubjectName}
+                options={subjects.map((s) => s.TenDanhMuc)}
+                placeholder="Chọn hoặc gõ tên môn (VD: Toán, Hóa học...)"
+              />
+            </div>
           </div>
 
           <div className="grid grid-cols-2 p-1 bg-slate-100 rounded-xl border border-slate-200/70">

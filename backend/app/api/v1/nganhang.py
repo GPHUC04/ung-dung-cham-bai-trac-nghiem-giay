@@ -18,7 +18,8 @@ from sqlalchemy import or_
 
 from app.core.database import get_db
 from app.api.v1.deps import get_current_user, require_giao_vien, require_quan_tri, check_question_quota
-from app.api.v1.danhmuc import resolve_chu_de
+from app.api.v1.danhmuc import resolve_chu_de, resolve_danh_muc
+from app.models.danhmuc import DanhMucChung, LoaiDanhMucEnum
 from app.models.nguoidung import NguoiDung, VaiTroEnum, PhanCongDuyetMon, NhatKyHeThong
 from app.models.nganhang import (
     CauHoiNganHang, LuaChonCauHoi, TuKhoa, CauHoiNH_TuKhoa,
@@ -36,6 +37,7 @@ router = APIRouter(prefix="/nganhang", tags=["Ngân hàng câu hỏi"])
 @router.get("/cau-hoi", response_model=List[CauHoiResponse])
 def get_danh_sach_cau_hoi(
     ma_mon_hoc: Optional[int] = Query(None, description="Lọc theo môn học"),
+    ma_khoi_lop: Optional[int] = Query(None, description="Lọc theo khối lớp"),
     ma_chu_de: Optional[int] = Query(None, description="Lọc theo chủ đề"),
     muc_do: Optional[MucDoNhanThucEnum] = Query(None, description="Nhận biết, Thông hiểu..."),
     trang_thai: Optional[TrangThaiDuyetEnum] = Query(None, description="Trạng thái duyệt"),
@@ -58,6 +60,8 @@ def get_danh_sach_cau_hoi(
         # Quản lý độc lập theo từng cá nhân: giáo viên chỉ xem câu hỏi do chính mình tạo
         query = query.filter(CauHoiNganHang.MaNguoiTao == user.MaNguoiDung)
 
+    if ma_khoi_lop:
+        query = query.filter(CauHoiNganHang.MaKhoiLop == ma_khoi_lop)
     if ma_chu_de:
         query = query.filter(CauHoiNganHang.MaChuDe == ma_chu_de)
     if muc_do:
@@ -67,7 +71,21 @@ def get_danh_sach_cau_hoi(
     if search:
         query = query.filter(CauHoiNganHang.NoiDung.ilike(f"%{search}%"))
 
-    return query.offset(skip).limit(limit).all()
+    items = query.offset(skip).limit(limit).all()
+    khoi_ids = {q.MaKhoiLop for q in items if q.MaKhoiLop}
+    khoi_map = {}
+    if khoi_ids:
+        khoi_map = {
+            k.MaDanhMuc: k.TenDanhMuc
+            for k in db.query(DanhMucChung).filter(DanhMucChung.MaDanhMuc.in_(khoi_ids)).all()
+        }
+    results = []
+    for q in items:
+        dto = CauHoiResponse.model_validate(q)
+        if q.MaKhoiLop:
+            dto.ten_khoi_lop = khoi_map.get(q.MaKhoiLop)
+        results.append(dto)
+    return results
 
 
 @router.post("/cau-hoi", response_model=CauHoiResponse, status_code=status.HTTP_201_CREATED)
@@ -91,9 +109,18 @@ def create_cau_hoi(
     if not has_correct:
         raise HTTPException(status_code=400, detail="Câu hỏi phải có ít nhất 1 đáp án đúng.")
 
+    ma_khoi_lop = None
+    if payload.MaKhoiLop or (payload.TenKhoiLop and payload.TenKhoiLop.strip()):
+        khoi = resolve_danh_muc(
+            db, user, LoaiDanhMucEnum.KHOI_LOP,
+            ma_dm=payload.MaKhoiLop, ten_dm=payload.TenKhoiLop,
+        )
+        ma_khoi_lop = khoi.MaDanhMuc
+
     cau_hoi = CauHoiNganHang(
         NoiDung=payload.NoiDung,
         MaChuDe=chu_de.MaChuDe,
+        MaKhoiLop=ma_khoi_lop,
         MucDoNhanThuc=payload.MucDoNhanThuc,
         TrangThaiDuyet=TrangThaiDuyetEnum.DA_DUYET,
         MaNguoiTao=user.MaNguoiDung,
@@ -160,6 +187,14 @@ def import_batch_cau_hoi(
     valid_levels = {e.value for e in MucDoNhanThucEnum}
     created_ids = []
 
+    ma_khoi_lop = None
+    if payload.MaKhoiLop or (payload.TenKhoiLop and payload.TenKhoiLop.strip()):
+        khoi = resolve_danh_muc(
+            db, user, LoaiDanhMucEnum.KHOI_LOP,
+            ma_dm=payload.MaKhoiLop, ten_dm=payload.TenKhoiLop,
+        )
+        ma_khoi_lop = khoi.MaDanhMuc
+
     for idx, item in enumerate(payload.questions, start=1):
         if item.DapAnDungIndex < 0 or item.DapAnDungIndex >= len(item.lua_chon):
             raise HTTPException(
@@ -170,6 +205,7 @@ def import_batch_cau_hoi(
         cau_hoi = CauHoiNganHang(
             NoiDung=item.NoiDung.strip(),
             MaChuDe=chu_de.MaChuDe,
+            MaKhoiLop=ma_khoi_lop,
             MucDoNhanThuc=MucDoNhanThucEnum(level_val),
             TrangThaiDuyet=TrangThaiDuyetEnum.DA_DUYET,
             MaNguoiTao=user.MaNguoiDung,
@@ -247,6 +283,12 @@ def update_cau_hoi(
         q.NoiDung = payload.NoiDung
     if payload.MaChuDe:
         q.MaChuDe = payload.MaChuDe
+    if payload.MaKhoiLop or (payload.TenKhoiLop and payload.TenKhoiLop.strip()):
+        khoi = resolve_danh_muc(
+            db, user, LoaiDanhMucEnum.KHOI_LOP,
+            ma_dm=payload.MaKhoiLop, ten_dm=payload.TenKhoiLop,
+        )
+        q.MaKhoiLop = khoi.MaDanhMuc
     if payload.MucDoNhanThuc:
         q.MucDoNhanThuc = payload.MucDoNhanThuc
 

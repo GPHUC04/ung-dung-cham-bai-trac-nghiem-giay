@@ -52,6 +52,7 @@ export const ExamsAndShuffle = () => {
   // Danh sách gốc
   const [exams, setExams] = useState([]);
   const [subjects, setSubjects] = useState([]);
+  const [grades, setGrades] = useState([]);
   const [selectedExamId, setSelectedExamId] = useState(null);
 
   // Dữ liệu chi tiết đề đang chọn
@@ -89,6 +90,7 @@ export const ExamsAndShuffle = () => {
   });
   const [bankQuestions, setBankQuestions] = useState([]);
   const [bankTopics, setBankTopics] = useState([]);
+  const [bankGradeFilter, setBankGradeFilter] = useState('');
   const [bankTopicFilter, setBankTopicFilter] = useState('');
   const [scopeTopicIds, setScopeTopicIds] = useState([]);
   const [bankLevelFilter, setBankLevelFilter] = useState('');
@@ -137,13 +139,15 @@ export const ExamsAndShuffle = () => {
     try {
       setIsLoadingExams(true);
       setError('');
-      const [examRes, subRes] = await Promise.all([
+      const [examRes, subRes, klRes] = await Promise.all([
         dethiApi.getExams(),
         danhmucApi.getMonHoc(),
+        danhmucApi.getKhoiLop(),
       ]);
       const list = examRes || [];
       setExams(list);
       setSubjects(subRes || []);
+      setGrades(klRes || []);
 
       if (list.length > 0) {
         if (!preserveSelected || !list.some((e) => e.MaDeThi === selectedExamId)) {
@@ -433,17 +437,25 @@ export const ExamsAndShuffle = () => {
     setInlineQuestions((prev) => prev.filter((_, i) => i !== idx));
   };
 
+  const visibleBankTopics = useMemo(() => {
+    if (!bankGradeFilter) return bankTopics;
+    return bankTopics.filter(
+      (t) => !t.MaKhoiLop || String(t.MaKhoiLop) === String(bankGradeFilter)
+    );
+  }, [bankTopics, bankGradeFilter]);
+
   const filteredBankQuestions = useMemo(() => {
     const q = bankSearch.trim().toLowerCase();
     return bankQuestions.filter((item) => {
+      const matchGrade = !bankGradeFilter || String(item.MaKhoiLop) === String(bankGradeFilter);
       const matchScope =
         scopeTopicIds.length === 0 || scopeTopicIds.includes(String(item.MaChuDe));
       const matchTopic = !bankTopicFilter || String(item.MaChuDe) === String(bankTopicFilter);
       const matchLevel = !bankLevelFilter || item.MucDoNhanThuc === bankLevelFilter;
       const matchText = !q || item.NoiDung?.toLowerCase().includes(q);
-      return matchScope && matchTopic && matchLevel && matchText;
+      return matchGrade && matchScope && matchTopic && matchLevel && matchText;
     });
-  }, [bankQuestions, scopeTopicIds, bankTopicFilter, bankLevelFilter, bankSearch]);
+  }, [bankQuestions, bankGradeFilter, scopeTopicIds, bankTopicFilter, bankLevelFilter, bankSearch]);
 
   const bankStatsByLevel = useMemo(() => {
     const counts = { NHAN_BIET: 0, THONG_HIEU: 0, VAN_DUNG: 0, VAN_DUNG_CAO: 0 };
@@ -463,10 +475,11 @@ export const ExamsAndShuffle = () => {
 
   const handleAutoPickQuestions = () => {
     const pool = bankQuestions.filter((q) => {
+      const matchGrade = !bankGradeFilter || String(q.MaKhoiLop) === String(bankGradeFilter);
       const matchScope =
         scopeTopicIds.length === 0 || scopeTopicIds.includes(String(q.MaChuDe));
       const matchTopic = !bankTopicFilter || String(q.MaChuDe) === String(bankTopicFilter);
-      return matchScope && matchTopic;
+      return matchGrade && matchScope && matchTopic;
     });
 
     const picked = [];
@@ -1690,16 +1703,29 @@ export const ExamsAndShuffle = () => {
                       )}
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                      <select
+                        value={bankGradeFilter}
+                        onChange={(e) => setBankGradeFilter(e.target.value)}
+                        className="px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                      >
+                        <option value="">Tất cả khối lớp</option>
+                        {grades.map((g) => (
+                          <option key={g.MaDanhMuc} value={g.MaDanhMuc}>
+                            {g.TenDanhMuc}
+                          </option>
+                        ))}
+                      </select>
+
                       <select
                         value={bankTopicFilter}
                         onChange={(e) => setBankTopicFilter(e.target.value)}
                         className="px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
                       >
                         <option value="">Tất cả chủ đề / chương</option>
-                        {bankTopics.map((t) => (
+                        {visibleBankTopics.map((t) => (
                           <option key={t.MaChuDe} value={t.MaChuDe}>
-                            {t.TenChuDe}
+                            {t.TenChuDe}{t.ten_khoi_lop ? ` (${t.ten_khoi_lop})` : ''}
                           </option>
                         ))}
                       </select>
@@ -1730,7 +1756,7 @@ export const ExamsAndShuffle = () => {
                     </div>
 
                     {/* Phạm vi Chương đã học (tick nhiều chương cho đề giữa kỳ / cuối kỳ) */}
-                    {bankTopics.length > 0 && (
+                    {visibleBankTopics.length > 0 && (
                       <div className="p-3 rounded-xl bg-indigo-50/60 border border-indigo-200/80 space-y-2">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="text-xs font-bold text-indigo-900">
@@ -1747,7 +1773,7 @@ export const ExamsAndShuffle = () => {
                           )}
                         </div>
                         <div className="flex flex-wrap gap-1.5">
-                          {bankTopics.map((t) => {
+                          {visibleBankTopics.map((t) => {
                             const tid = String(t.MaChuDe);
                             const active = scopeTopicIds.includes(tid);
                             return (
@@ -1765,7 +1791,7 @@ export const ExamsAndShuffle = () => {
                                     : 'bg-white text-slate-700 border-slate-200 hover:border-indigo-300'
                                 }`}
                               >
-                                {active ? '✓ ' : ''}{t.TenChuDe}
+                                {active ? '✓ ' : ''}{t.TenChuDe}{t.ten_khoi_lop ? ` (${t.ten_khoi_lop})` : ''}
                               </button>
                             );
                           })}

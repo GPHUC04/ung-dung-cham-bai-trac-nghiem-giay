@@ -31,11 +31,12 @@ class DanhMucChungResponse(DanhMucChungBase):
 class ChuDeBase(BaseModel):
     TenChuDe: str
     MaDanhMuc: int  # Môn học
+    MaKhoiLop: Optional[int] = None  # Khối lớp (KHOI_LOP, tùy chọn)
     MaChuDeCha: Optional[int] = None  # NULL nếu là chương, có ID nếu là bài con
 
 
 class ChuDeCreate(ChuDeBase):
-    pass
+    TenKhoiLop: Optional[str] = None
 
 
 class ChuDeUpdate(BaseModel):
@@ -46,6 +47,7 @@ class ChuDeUpdate(BaseModel):
 class ChuDeResponse(ChuDeBase):
     MaChuDe: int
     MaNguoiDung: Optional[int] = None
+    ten_khoi_lop: Optional[str] = None
     chu_de_con: List["ChuDeResponse"] = []
 
     model_config = ConfigDict(from_attributes=True)
